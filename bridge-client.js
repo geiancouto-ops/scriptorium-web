@@ -3,7 +3,7 @@
 (()=>{
  const endpoint=window.SCRIPTORIUM_BACKEND_URL;
  const protocol='SCRIPTORIUM_RPC_V1';
- const methods=new Set(['getBootstrap','listProjects','saveProject','loadProject','getDailyReadings']);
+ const methods=new Set(['scriptoriumRpc']);
  const channel=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
  const pending=new Map();
  let iframe=null,peer=null,peerOrigin=null,ready=null;
@@ -26,7 +26,7 @@
  function connect(){
   if(ready)return ready.promise;
   let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});
-  const timer=setTimeout(()=>reject(new Error('Não foi possível conectar ao Drive. Autorize o aplicativo Google e recarregue esta página.')),15000);
+  const timer=setTimeout(()=>reject(new Error('Não foi possível conectar ao Scriptorium. Recarregue a página e tente novamente.')),15000);
   ready={promise,resolve:()=>{clearTimeout(timer);resolve()}};
   try{
    const u=new URL(endpoint);if(u.protocol!=='https:'||u.hostname!=='script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname)||u.search||u.hash)throw Error('Endereço de conexão inválido.');
