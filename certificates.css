@@ -33,3 +33,16 @@ main{padding:12px 18px 30px;max-width:none}#cert-controls{display:grid;grid-temp
 [id^="cert-section-"]:not(#cert-section-nav){scroll-margin-top:80px}
 #cert-section-celebrant,#cert-section-catechists,#cert-section-groups{font:700 18px Georgia,serif;color:var(--wine);margin:18px 0 7px}
 @media(max-width:760px){#cert-section-nav{position:static} [id^="cert-section-"]:not(#cert-section-nav){scroll-margin-top:12px}}
+
+/* The navigation is outside, not over, the form scrollport. */
+#cert-settings{padding:0;overflow:hidden}
+#cert-section-nav{position:static;flex:none;margin:0;padding:12px 14px;gap:5px;background:var(--paper);z-index:auto;border-bottom:1px solid var(--border);border-radius:11px 11px 0 0}
+#cert-settings-scroll{padding:14px;min-width:0}
+#cert-settings-scroll>h2:first-child{margin-top:0}
+#cert-settings-scroll [id^="cert-section-"]{scroll-margin-top:10px}
+#priest-selector[hidden],#priest-role-host[hidden]{display:none!important}
+.cert-include-priest{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500}
+.cert-include-priest input{width:auto;display:inline-block;margin:0}
+@media(min-width:761px){#cert-settings{display:flex;flex-direction:column;max-height:calc(100vh - 158px);overflow:hidden}#cert-settings-scroll{overflow:auto;min-height:0;flex:1 1 auto;overscroll-behavior:contain;scrollbar-gutter:stable}}
+@media(max-width:760px){#cert-settings{overflow:visible}#cert-section-nav{padding:10px}#cert-settings-scroll{padding:12px}}
+@media(max-width:760px){#cert-work{grid-template-columns:minmax(0,1fr)}#cert-work>.panel{min-width:0}#cert-settings-scroll input[type=file]{max-width:100%}}
