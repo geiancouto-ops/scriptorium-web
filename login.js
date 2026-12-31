@@ -1,7 +1,7 @@
 /* In-memory application session. Tokens never enter URLs, storage, HTML, or logs. */
 'use strict';
 (()=>{
- let token=null,challenge=null,email='',waitUntil=0,interval=null,busy=false,enter,canLeave,clearDraft;
+ let token=null,challenge=null,email='',waitUntil=0,interval=null,busy=false,enter,canLeave,clearDraft;const cooldowns=new Map();let rateNotice=false;
  const el=id=>document.getElementById(id);
  const msg=(s,error=false)=>{el('otp-status').textContent=s;el('otp-status').classList.toggle('otp-error',error)};
  const raw=(action,args)=>window.ScriptoriumRPC('scriptoriumRpc',action,args);
@@ -12,20 +12,28 @@
  function viewApp(){
   document.querySelector('header.app-header').hidden=false;el('otp-panel').hidden=true;el('workspace').hidden=false;el('logout').hidden=false;el('save').hidden=false;el('download').hidden=false;
  }
+ const emailKey=v=>String(v||'').trim().toLowerCase();
+ const remaining=()=>Math.max(0,Math.ceil(((cooldowns.get(emailKey(challenge?email:el('otp-email').value))||0)-Date.now())/1000));
+ const duration=s=>s>=3600?Math.floor(s/3600)+'h '+String(Math.floor(s%3600/60)).padStart(2,'0')+'m '+String(s%60).padStart(2,'0')+'s':s>=60?Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s':s+'s';
+ function setCooldown(value,seconds){if(!Number.isInteger(seconds)||seconds<1||seconds>86400)return;const k=emailKey(value);cooldowns.set(k,Math.max(cooldowns.get(k)||0,Date.now()+seconds*1000));}
  function tick(){
-  const rem=Math.max(0,Math.ceil((waitUntil-Date.now())/1000));const b=el('otp-resend');b.disabled=busy||rem>0;b.textContent=rem>0?'Reenviar em '+rem+'s':'Reenviar código';
+  const rem=remaining(),resend=el('otp-resend'),submit=el('otp-submit');
+  resend.disabled=busy||rem>0;resend.textContent=rem>0?'Reenviar em '+duration(rem):'Reenviar código';
+  submit.disabled=busy||(!challenge&&rem>0);
+  submit.textContent=challenge?'Entrar':rem>0?'Aguarde '+duration(rem):'Enviar código';
+  if(!rem&&rateNotice&&!busy){rateNotice=false;msg('Você já pode solicitar um novo código.');}
  }
  function state(on){busy=on;el('otp-submit').disabled=on;el('otp-email').disabled=on||!!challenge;el('otp-code').disabled=on;el('otp-change').disabled=on;tick()}
  async function request(){
-  if(busy)return;
+  if(busy||remaining()>0)return;
   const value=challenge?email:el('otp-email').value.trim();
   if(!value||!el('otp-email').checkValidity()){el('otp-email').reportValidity();return;}
   state(true);msg('Enviando código…');
   try{
-   const r=await raw('requestCode',[value]);email=value;challenge=r.challenge;waitUntil=Date.now()+r.resendIn*1000;
+   const r=await raw('requestCode',[value]);email=value;challenge=r.challenge;waitUntil=Date.now()+r.resendIn*1000;setCooldown(value,r.resendIn);rateNotice=false;
    el('otp-code-group').hidden=false;el('otp-code').required=true;el('otp-submit').textContent='Entrar';el('otp-actions').hidden=false;
    msg('Código enviado ao e-mail informado. Confira também a caixa de spam.');el('otp-code').value='';el('otp-code').focus();
-  }catch(e){msg(e.code==='FORBIDDEN'?'E-mail não autorizado.':e.message,true)}finally{state(false)}
+  }catch(e){if(e.code==='RATE_LIMIT'&&Number.isInteger(e.retryAfter)&&e.retryAfter>0){setCooldown(value,e.retryAfter);rateNotice=true;msg('Limite de segurança atingido. Aguarde o tempo indicado no botão.',true)}else msg(e.code==='FORBIDDEN'?'E-mail não autorizado.':e.message,true)}finally{state(false)}
  }
  async function verify(){
   if(busy)return;
@@ -49,7 +57,7 @@
  }
  const actions=new Set(['getBootstrap','listProjects','saveProject','loadProject','getDailyReadings','adminListUsers','adminCreateUser','adminSetActive','adminRenameUser','songList','songGet','songSave','songImport','archiveProject','restoreProject','listArchivedProjects']);
  window.ScriptoriumLogin=Object.freeze({
-  start(onEnter,onCanLeave,onClear){enter=onEnter;canLeave=onCanLeave;clearDraft=onClear;viewLogin();el('otp-form').addEventListener('submit',e=>{e.preventDefault();challenge?verify():request()});el('otp-resend').onclick=request;el('otp-change').onclick=()=>{if(!busy){resetCode();msg('');el('otp-email').focus()}};el('logout').onclick=logout;interval=setInterval(tick,1000);tick();},
+  start(onEnter,onCanLeave,onClear){enter=onEnter;canLeave=onCanLeave;clearDraft=onClear;viewLogin();el('otp-email').addEventListener('input',()=>{rateNotice=false;msg('');tick()});el('otp-form').addEventListener('submit',e=>{e.preventDefault();challenge?verify():request()});el('otp-resend').onclick=request;el('otp-change').onclick=()=>{if(!busy){resetCode();msg('');el('otp-email').focus()}};el('logout').onclick=logout;interval=setInterval(tick,1000);tick();},
   async rpc(action,...args){if(!actions.has(action)||!token)throw Object.assign(new Error('Entre para continuar.'),{code:'AUTH_REQUIRED'});try{return await raw(action,[token,...args])}catch(e){if(e.code==='AUTH_REQUIRED')expire();throw e}}
  });
 })();

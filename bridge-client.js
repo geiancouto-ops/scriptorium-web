@@ -20,7 +20,7 @@
   if(e.source!==peer||m.type!=='RESULT')return;
   const op=pending.get(m.id);if(!op)return;pending.delete(m.id);clearTimeout(op.timer);
   if(m.result?.ok)op.resolve(m.result);
-  else op.reject(Object.assign(new Error(m.result?.error?.message||'Falha no servidor.'),{code:m.result?.error?.code}));
+  else op.reject(Object.assign(new Error(m.result?.error?.message||'Falha no servidor.'),{code:m.result?.error?.code,retryAfter:m.result?.error?.code==='RATE_LIMIT'&&Number.isInteger(m.result.error.retryAfter)&&m.result.error.retryAfter>0&&m.result.error.retryAfter<=86400?m.result.error.retryAfter:undefined}));
  });
  function connect(){
   if(peer)return Promise.resolve();
