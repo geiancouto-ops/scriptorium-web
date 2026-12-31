@@ -34,20 +34,20 @@
   try{
    const result=await raw('verifyCode',[email,challenge,value]);token=result.token;el('otp-code').value='';challenge=null;el('otp-code').required=false;
    await enter();viewApp();msg('');
-  }catch(e){if(token){token=null;resetCode()}msg(e.message,true)}finally{state(false)}
+  }catch(e){if(token){token=null;await clearDraft();resetCode();viewLogin()}msg(e.message,true)}finally{state(false)}
  }
  function resetCode(){
   challenge=null;email='';el('otp-email').disabled=false;el('otp-code').value='';el('otp-code').required=false;el('otp-code-group').hidden=true;el('otp-actions').hidden=true;el('otp-submit').textContent='Enviar código';
  }
  function expire(){
-  token=null;resetCode();viewLogin();msg('Sua sessão expirou. Entre novamente para continuar.',true);
+  token=null;clearDraft();resetCode();viewLogin();msg('Sua sessão expirou. Entre novamente para continuar.',true);
  }
  async function logout(){
   if(busy||!canLeave())return;
-  state(true);try{if(token)await raw('logout',[token]);clearDraft();token=null;location.reload();}
-  catch(e){if(e.code==='AUTH_REQUIRED'){clearDraft();token=null;location.reload();return}msg(e.message,true);el('save-status').textContent='Não foi possível sair. Tente novamente.'}finally{state(false)}
+  state(true);try{if(token)await raw('logout',[token]);await clearDraft();token=null;location.reload();}
+  catch(e){if(e.code==='AUTH_REQUIRED'){await clearDraft();token=null;location.reload();return}msg(e.message,true);el('save-status').textContent='Não foi possível sair. Tente novamente.'}finally{state(false)}
  }
- const actions=new Set(['getBootstrap','listProjects','saveProject','loadProject','getDailyReadings','adminListUsers','adminCreateUser','adminSetActive','adminRenameUser','songList','songGet','songSave','songImport']);
+ const actions=new Set(['getBootstrap','listProjects','saveProject','loadProject','getDailyReadings','adminListUsers','adminCreateUser','adminSetActive','adminRenameUser','songList','songGet','songSave','songImport','archiveProject','restoreProject','listArchivedProjects']);
  window.ScriptoriumLogin=Object.freeze({
   start(onEnter,onCanLeave,onClear){enter=onEnter;canLeave=onCanLeave;clearDraft=onClear;viewLogin();el('otp-form').addEventListener('submit',e=>{e.preventDefault();challenge?verify():request()});el('otp-resend').onclick=request;el('otp-change').onclick=()=>{if(!busy){resetCode();msg('');el('otp-email').focus()}};el('logout').onclick=logout;interval=setInterval(tick,1000);tick();},
   async rpc(action,...args){if(!actions.has(action)||!token)throw Object.assign(new Error('Entre para continuar.'),{code:'AUTH_REQUIRED'});try{return await raw(action,[token,...args])}catch(e){if(e.code==='AUTH_REQUIRED')expire();throw e}}
