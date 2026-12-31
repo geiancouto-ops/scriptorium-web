@@ -15,3 +15,6 @@ body[data-studio-page] #workspace,body[data-studio-page] #certificates-workspace
 .studio-page button{min-height:44px}
 @media(max-width:680px){.studio-page .songs-grid{grid-template-columns:1fr}.studio-page .songs-list{max-height:34vh}.studio-page .songs-tools{align-items:stretch;flex-direction:column}.studio-page .songs-head,.studio-page .admin-head{padding:16px}.studio-page .songs-main,.studio-page .admin-body{padding:16px}.studio-page .admin-row{grid-template-columns:minmax(0,1fr) 95px}.studio-page .admin-actions,.studio-page .admin-protected{grid-column:1/-1}.studio-page input:not([type=checkbox]),.studio-page select,.studio-page textarea{font-size:16px;min-height:44px}.studio-page .songs-head h2,.studio-page .admin-head h2{font-size:24px}}
 @media print{.studio-page{display:none!important}}
+
+/* A letra e o campo de respostas são texto editável, não títulos. Somente o motor editorial marca refrões na prévia e no PDF. */
+.song-detail #song-text,.song-detail #song-refrain{font-weight:400;color:#242d2b}
