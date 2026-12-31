@@ -23,7 +23,7 @@
   for(const k of fields){const e=$('song-'+k);e.value=song[k]||'';e.readOnly=!admin}
   $('song-admin-fields').hidden=!admin;$('song-authorized').checked=!!song.authorized;$('song-published').checked=!!song.published;
   $('song-published').disabled=!$('song-authorized').checked;
-  const points=song.id&&song.text&&(!admin||song.published)?callbacks?.positions?.()||[]:[];
+  const points=song.id&&song.text&&(!admin||song.published)&&document.body.dataset.certificateMode!=='on'?callbacks?.positions?.()||[]:[];
   const pos=$('song-position');pos.replaceChildren();
   for(const pt of points){const o=node('option',pt.label);o.value=String(pt.index);o.selected=!!pt.selected;pos.append(o)}
   $('song-insert-panel').hidden=!points.length;render();
@@ -39,7 +39,7 @@
   catch(e){if(stamp===epoch&&!busy&&$('songs-status').textContent===note)msg(e.message,true)}
  }
  async function open(){
-  if(!active||busy)return;epoch++;const stamp=epoch;clearForm();$('songs-search').value='';$('songs-admin-tools').hidden=!admin;$('songs-dialog').showModal();
+  if(!active||busy||window.StudioPages.isOpen('songs'))return;window.StudioPages.open('songs');epoch++;const stamp=epoch;clearForm();$('songs-search').value='';$('songs-admin-tools').hidden=!admin;
   if(loadedAt){render();msg('');if(Date.now()-loadedAt>=CACHE_MS)await backgroundRefresh();return;}
   controls(true);msg('Carregando repertório…');try{await refresh();if(stamp===epoch)msg('')}catch(e){if(stamp===epoch)msg(e.message,true)}finally{if(stamp===epoch)controls(false)}
  }
@@ -60,14 +60,14 @@
   if(!confirm('Importar '+rows.length+' canto(s) como rascunho? Nenhum será disponibilizado automaticamente.'))return;
   const stamp=epoch;listVersion++;controls(true);msg('Importando repertório…');try{const r=await rpc('songImport',rows);if(stamp!==epoch)return;clearForm();await refresh();if(stamp!==epoch)return;msg(r.inserted+' canto(s) importado(s); '+r.skipped+' duplicado(s) ignorado(s). Revise antes de disponibilizar.')}catch(e){if(stamp===epoch)msg(e.message,true)}finally{if(stamp===epoch)controls(false)}
  }
- function insert(){if(!active||busy||!current||modified||!callbacks)return;try{if(!callbacks.insert(current,Number($('song-position').value)))return msg('Abra um projeto e tente novamente.',true);modified=false;$('songs-dialog').close();clearForm()}catch(e){msg(e.message,true)}}
- function lock(){active=false;admin=false;epoch++;listVersion++;items=[];loadedAt=0;callbacks=null;modified=false;clearForm();if($('songs-dialog').open)$('songs-dialog').close();$('songs-entry').hidden=true;controls(false)}
- $('songs-entry').onclick=open;$('songs-close').onclick=()=>{if(discard()){$('songs-dialog').close();clearForm()}};$('songs-dialog').addEventListener('cancel',e=>{if(!discard())e.preventDefault();else clearForm()});
+ function insert(){if(!active||busy||!current||modified||!callbacks)return;try{if(!callbacks.insert(current,Number($('song-position').value)))return msg('Abra um projeto e tente novamente.',true);modified=false;window.StudioPages.close('songs');clearForm()}catch(e){msg(e.message,true)}}
+ function lock(){active=false;admin=false;epoch++;listVersion++;items=[];loadedAt=0;callbacks=null;modified=false;clearForm();window.StudioPages?.close('songs',{force:true});$('songs-entry').hidden=true;controls(false)}
+ $('songs-entry').onclick=open;$('songs-close').onclick=()=>window.StudioPages.close('songs');
  $('songs-search').oninput=render;$('songs-refresh').onclick=async()=>{if(busy||!active||!discard())return;clearForm();await backgroundRefresh(true)};
  $('songs-new').onclick=()=>{if(admin&&!busy&&discard()){show();msg('');$('song-title').focus()}};
  $('songs-import').onclick=()=>{if(admin&&!busy)$('songs-file').click()};$('songs-file').onchange=importFile;$('song-form').onsubmit=save;$('song-insert').onclick=insert;
  for(const k of fields)$('song-'+k).addEventListener('input',()=>{if(admin){modified=true;$('song-insert-panel').hidden=true;if(current?.published||$('song-authorized').checked||$('song-published').checked){$('song-authorized').checked=false;$('song-published').checked=false;$('song-published').disabled=true;}}});
  $('song-authorized').onchange=()=>{modified=true;$('song-insert-panel').hidden=true;$('song-published').disabled=!$('song-authorized').checked;if(!$('song-authorized').checked)$('song-published').checked=false};
  $('song-published').onchange=()=>{modified=true;$('song-insert-panel').hidden=true};
- window.ScriptoriumSongs=Object.freeze({setup(user,actions){lock();active=true;admin=user?.role==='admin';callbacks=actions;$('songs-entry').hidden=false;},lock});
+ window.ScriptoriumSongs=Object.freeze({setup(user,actions){lock();active=true;admin=user?.role==='admin';callbacks=actions;$('songs-entry').hidden=false;},lock,canLeave:()=>{if(busy){msg('Aguarde a operação em andamento.');return false}return discard()},onLeave:()=>{epoch++;clearForm();msg('')},isDirty:()=>modified});
 })();

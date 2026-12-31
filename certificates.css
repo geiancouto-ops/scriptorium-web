@@ -66,7 +66,7 @@ main{padding:12px 18px 30px;max-width:none}#cert-controls{display:grid;grid-temp
  #cert-settings-scroll [data-cert-panel]:not([data-active=true]){display:none}
  #cert-section-nav{position:sticky;top:var(--cert-switch-height,60px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;z-index:6;background:var(--paper);padding:9px;border-radius:0}
  #cert-section-nav button{min-height:44px;font-size:12px;padding:5px;white-space:normal}
- #cert-section-nav button[aria-pressed=true]{background:var(--wine);color:white}
+ #cert-section-nav button[aria-selected=true]{background:var(--wine);color:white}
  #cert-work button,#cert-controls button{min-height:44px}
  #cert-work input:not([type=checkbox]):not([type=range]),#cert-work select,#cert-work textarea,#cert-controls input{font-size:16px;min-height:44px;min-width:0}
  #cert-preview-panel{position:static;min-width:0;padding:12px}
@@ -80,3 +80,7 @@ main{padding:12px 18px 30px;max-width:none}#cert-controls{display:grid;grid-temp
 @media screen and (max-width:1000px){#cert-edit-selected-field{display:block;width:100%;margin:10px 0 5px;min-height:44px}}
 /* Small accent labels need stronger reading contrast; artwork palette unchanged. */
 :root{--gold:#886128}
+
+#cert-settings-scroll [data-cert-panel][hidden]{display:none!important}
+#cert-section-nav button[aria-selected=true]{background:var(--wine);color:white;border-color:var(--wine)}
+#cert-section-nav button:focus-visible{outline:2px solid var(--wine);outline-offset:2px}

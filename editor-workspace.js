@@ -274,7 +274,7 @@ const ScriptoriumAutosave=(()=>{
   const key=await principalKey(user);if(epoch!==generation)return [];principal=key;
   if(!heartbeat)heartbeat=setInterval(()=>{const c=active;if(c?.held)c.held.renew().then(ok=>{if(!ok&&active===c){c.blocked='LOCAL_LOCK';message('Rascunho em outra aba.',true)}}).catch(()=>{})},10000);
   let rows=[];try{rows=await refreshList()||[]}catch(_){}
-  if(rows.length&&epoch===generation)setTimeout(()=>{if(epoch===generation&&principal&&!active&&document.body.dataset.certificateMode!=='on'&&!document.querySelector('dialog[open]'))$('projects-dialog').showModal()},100);
+  if(rows.length&&epoch===generation)setTimeout(()=>{if(epoch===generation&&principal&&!active&&document.body.dataset.certificateMode!=='on'&&!document.body.dataset.studioPage&&!document.querySelector('dialog[open]'))$('projects-dialog').showModal()},100);
   return rows;
  }
  function closeWorkspace(){
