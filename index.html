@@ -1057,7 +1057,7 @@ window.ScriptoriumLogin.start(async()=>{setBusy(true);try{await document.fonts.l
  function leaveAllowed(){return pane.hidden||!current()||current().canClose()}
  function closeEditor(force=false){if(pane.hidden)return true;if(!force&&!leaveAllowed())return false;try{current()?.dispose()}catch(_){}pane.hidden=true;delete document.body.dataset.certificateMode;frame.removeAttribute('src');e('certificate-main-status').textContent='';e('certificate-main-save').hidden=true;e('certificate-main-status').hidden=true;workspace.hidden=head.hidden;launch=null;return true}
  function prefill(){return p&&['primeira','crisma'].includes(p.kind)?{id:projectId,kind:p.kind,title:p.title,date:p.date,parish:p.parish,celebrant:p.celebrant}:{}}
- function start(mode={}){if(head.hidden||busy||!leaveAllowed())return;closeEditor(true);launch={...prefill(),...mode};document.body.dataset.certificateMode='on';workspace.hidden=true;pane.hidden=false;e('certificate-main-status').textContent='Carregando…';e('certificate-main-save').hidden=false;e('certificate-main-status').hidden=false;e('certificate-main-save').disabled=true;frame.src='certificates.html?v=072';if(dialog.open)dialog.close();window.scrollTo({top:0,behavior:'instant'})}
+ function start(mode={}){if(head.hidden||busy||!leaveAllowed())return;closeEditor(true);launch={...prefill(),...mode};document.body.dataset.certificateMode='on';workspace.hidden=true;pane.hidden=false;e('certificate-main-status').textContent='Carregando…';e('certificate-main-save').hidden=false;e('certificate-main-status').hidden=false;e('certificate-main-save').disabled=true;frame.src='certificates.html?v=073';if(dialog.open)dialog.close();window.scrollTo({top:0,behavior:'instant'})}
  const setView=v=>{view=v;e('cert-active-tab').setAttribute('aria-pressed',String(v==='active'));e('cert-trash-tab').setAttribute('aria-pressed',String(v==='trash'));e('cert-project-list').hidden=v!=='active';e('cert-archived-list').hidden=v!=='trash'};
  function lock(on){busy=on;for(const b of dialog.querySelectorAll('button'))if(b.id!=='certificates-close')b.disabled=on}
  function render(items,archived){const target=e(archived?'cert-archived-list':'cert-project-list');target.replaceChildren();if(!items.length)target.append(element('p',archived?'A lixeira está vazia.':'Nenhum certificado salvo.','empty'));
@@ -1071,7 +1071,7 @@ window.ScriptoriumLogin.start(async()=>{setBusy(true);try{await document.fonts.l
   context(caller){active(caller);const mode=launch||prefill();launch=null;return mode},
   request(caller,method,...args){active(caller);if(!methods.has(method))throw Error('Operação não permitida.');return rpc(method,...args)},
   refreshLibrary(caller){active(caller);if(dialog.open)refresh()},
-  updateStatus(caller,s,bad){active(caller);e('certificate-main-status').textContent=String(s).slice(0,180);e('certificate-main-status').style.color=bad?'#a3291c':'';e('certificate-main-save').disabled=false},
+  updateStatus(caller,s,bad,saving=false){active(caller);e('certificate-main-status').textContent=String(s).slice(0,180);e('certificate-main-status').style.color=bad?'#a3291c':'';e('certificate-main-save').disabled=!!saving},
   openLibrary(caller){active(caller);openLibrary()}
  });
  e('nav-certificates').onclick=openLibrary;e('certificates-close').onclick=()=>dialog.close();e('cert-new-model').onclick=()=>start();e('cert-active-tab').onclick=()=>{if(!busy){setView('active');refresh()}};e('cert-trash-tab').onclick=()=>{if(!busy){setView('trash');refresh()}};
