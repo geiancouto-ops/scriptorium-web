@@ -171,21 +171,88 @@ function refrainMarks(text,b){
  const merged=[];for(const r of ranges){const last=merged[merged.length-1];if(last&&r.start<=last.end)last.end=Math.max(last.end,r.end);else merged.push({...r})}
  return merged;
 }
+// The liturgical formulas are editorial additions, never stored in the
+// reading. Prefer explicit reading roles and recognized biblical references.
+function readingRole(b){
+ const fold=v=>txt(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const title=fold(b.title),ref=fold(b.ref).replace(/^[(\[]\s*/,'');
+ if(/\b(?:salmo|aclamacao|aleluia|canto|hino|poema|rubrica)\b/u.test(title))return null;
+ const gospels={mt:'Mateus',mateus:'Mateus',mc:'Marcos',marcos:'Marcos',lc:'Lucas',lucas:'Lucas',jo:'João',joao:'João'};
+ const job=/^[\s([]*Jó\.?\s*\d/iu.test(txt(b.ref));
+ const g=job?null:ref.match(/^(mt|mateus|mc|marcos|lc|lucas|jo|joao)\.?\s*\d/u);
+ const other=/^(?:[123]\s*)?(?:gn|genesis|ex|exodo|lv|levitico|nm|numeros|dt|deuteronomio|js|josue|jz|juizes|rt|rute|sm|samuel|rs|reis|cr|cronicas|esd|esdras|ne|neemias|tb|tobias|jd|judite|est|ester|mc|macabeus|jo|job|pr|proverbios|ecl|eclesiastes|ct|cantico|sb|sabedoria|eclo|siracida|is|isaias|jr|jeremias|lm|lamentacoes|br|baruc|ez|ezequiel|dn|daniel|os|oseias|jl|joel|am|amos|ab|abdias|jn|jonas|mq|miqueias|na|naum|hab|habacuc|sf|sofonias|ag|ageu|zc|zacarias|ml|malaquias|at|atos|rm|romanos|cor|corintios|gl|galatas|ef|efesios|fl|filipenses|cl|colossenses|ts|tessalonicenses|tm|timoteo|tt|tito|fm|filemon|hb|hebreus|tg|tiago|pd|pe|pedro|jd|judas|ap|apocalipse)\.?\s*\d/u.test(ref);
+ const gospelTitle=/\bevangelho\b/u.test(title);
+ const ordinal=/^(?:primeira|segunda|terceira|quarta|quinta|sexta|setima|oitava|nona|[1-9]\s*[ªaºo.]?)\s*leitura\b/u.test(title);
+ const generic=/^leitura(?:\s|$)/u.test(title);
+ if(gospelTitle&&other&&!g)return null; // conflicting reference: do not guess
+ if(ordinal&&g)return null;
+ if(g&&(gospelTitle||generic||!title))return {kind:'gospel',author:gospels[g[1]]};
+ if(gospelTitle){
+  const a=fold(b.author).replace(/^(?:sao|santo|evangelista)\s+/,'');const name=gospels[a];
+  return {kind:'gospel',author:name||''};
+ }
+ if(ordinal||generic&&other)return {kind:'reading'};
+ return null;
+}
+function terminalPhrase(value,pattern){
+ const match=pattern.exec(value);if(!match)return null;
+ const before=value.slice(0,match.index);
+ // A formula/response is a separate line or follows a closed sentence, not
+ // the matching words inside an ordinary sentence of the scriptural text.
+ if(before&&!/[\r\n][ \t]*$/u.test(before)&&!/[.!?][ \t]+$/u.test(before)&&!/(?:Palavra do Senhor|Palavra da Salva[çc][aã]o)[ \t]+$/iu.test(before))return null;
+ return {start:match.index,end:match.index+match[0].length};
+}
+const responsePattern=/(?<![\p{L}\p{N}])(?:[—–-]\s*)?(?:R\s*[.:]{1,2}\s*|℟\s*[:.]?\s*)?(?:Gra[çc]as\s+a\s+Deus|Gl[óo]ria\s+a\s+v[óo]s\s*,?\s*Senhor)[.!?]?\s*$/iu;
+const formulaPattern=/(?<![\p{L}\p{N}])(?:[—–-]\s*)?Palavra\s+(?:do\s+Senhor|da\s+Salva[çc][aã]o)[.!?]?\s*$/iu;
+const proclamationHead=/^(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho(?:\s+de\s+Jesus\s+Cristo)?\s+segundo\s+/iu;
+function proclamationCross(value){
+ const existing=proclamationHead.exec(value);if(!existing)return value;
+ const at=existing[0].length;
+ return /^[✠†✝✟+]/u.test(value.slice(at))||/^[✠†✝✟+]/u.test(value)?value:value.slice(0,at)+'✠ '+value.slice(at);
+}
+function formattedReading(value,b){
+ const role=readingRole(b);if(!role)return {value,responses:[]};
+ const gospel=role.kind==='gospel',formula=gospel?'Palavra da Salvação.':'Palavra do Senhor.',response=gospel?'Glória a Vós, Senhor.':'Graças a Deus.';
+ if(gospel&&role.author){
+  if(proclamationHead.test(value))value=proclamationCross(value);
+  else if(!proclamationHead.test(txt(b.title))&&!/^\s*(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho\b/iu.test(value)){
+   value='Proclamação do Evangelho de Jesus Cristo segundo ✠ '+role.author+'.\n\n'+value;
+  }
+ }
+ let r=terminalPhrase(value,responsePattern);
+ let f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+ // Keep source formulas even if they conflict with the inferred type. Never
+ // insert a second, contradictory formula or invent a missing evangelist.
+ if(!f){
+  if(r)value=value.slice(0,r.start)+formula+'\n'+value.slice(r.start);
+  else value+='\n\n'+formula;
+ }
+ if(!r){
+  const actual=f?value.slice(f.start,f.end):formula;
+  value+='\n'+(/Palavra\s+da\s+Salva/iu.test(actual)?'Glória a Vós, Senhor.':'Graças a Deus.');
+ }
+ r=terminalPhrase(value,responsePattern);
+ f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+ return {value,responses:r?[r]:[],tail:f&&r?{start:f.start,end:r.end}:null};
+}
 function pieces(project){
  const result=[];let number=0;
- const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains})};
+ const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[],protectedRanges=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains,protectedRanges})};
  for(const b of project.blocks||[]){
   if(!b||typeof b!=='object')continue;
   if(b.kind==='section'){add('section',b.title,true);continue}
   if(b.option)add('option',b.option,true);
-  if(b.title)add('heading',b.title,true,'',++number);
+  if(b.title)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
   if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
   let value=txt(b.text);
   if(!value){add('pending','[Texto a inserir e conferir]');continue}
   if(b.kind==='dialogue'){
    for(let s of value.split(/\r?\n/)){let match=s.match(/^([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- ]{1,24}:)\s*(.*)$/iu);if(match)add('dialogue',match[2],false,match[1]+' ');else add('dialogue',s)}
   }else if(b.kind==='reading'||b.kind==='song'){
-   const refrains=refrainMarks(value,b);
+   const formatted=project.kind!=='poesia'&&b.kind==='reading'?formattedReading(value,b):{value,responses:[]};
+   value=formatted.value;
+   const ranges=[...refrainMarks(value,b),...formatted.responses].sort((a,b)=>a.start-b.start),refrains=[];
+   for(const range of ranges){const previous=refrains[refrains.length-1];if(previous&&range.start<=previous.end)previous.end=Math.max(previous.end,range.end);else refrains.push({...range})}
    const marks=b.kind==='reading'?verseMarks(value,b.ref).filter(v=>!refrains.some(r=>v.start<r.end&&v.end>r.start)):[];
    const paragraphs=value.split(/\r?\n\s*\r?\n/);let cursor=0;
    for(const raw of paragraphs){
@@ -193,7 +260,9 @@ function pieces(project){
     const offset=at+raw.indexOf(part),end=offset+part.length;
     const spans=marks.filter(v=>v.start>=offset&&v.end<=end).map(v=>({start:v.start-offset,end:v.end-offset,keepUntil:Math.min(end,v.keepUntil)-offset}));
     const bold=refrains.filter(r=>r.start<end&&r.end>offset).map(r=>({start:Math.max(offset,r.start)-offset,end:Math.min(end,r.end)-offset}));
-    add(b.kind,part,false,'',0,spans,bold);
+    const tail=formatted.tail;
+    const protectedRanges=tail&&tail.start>=offset&&tail.end<=end?[{start:tail.start-offset,keepUntil:tail.end-offset}]:[];
+    add(b.kind,part,false,'',0,spans,bold,protectedRanges);
    }
   }else if(b.kind==='poem'){
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind,s)
@@ -369,7 +438,7 @@ function render(project,target,options={}){
    // cutting the label itself. Work in UTF-16 offsets (DOM string indexes).
    let cut=chars.slice(0,best).join('').length;
    if(p.type==='reading'&&cut<rest.length){
-    for(const v of p.verses||[])if(v.start-offset<cut&&v.keepUntil-offset>cut&&v.start>=offset){cut=v.start-offset;break}
+    for(const v of [...(p.verses||[]),...(p.protectedRanges||[])])if(v.start-offset<cut&&v.keepUntil-offset>cut&&v.start>=offset){cut=v.start-offset;}
     if(cut===0){if(currentCol.childElementCount){advance();continue}throw Error('Versículo longo demais para esta coluna.')}
    }
    let fragment=makePiece(p,rest.slice(0,cut).trimEnd(),continuation,offset);
@@ -416,7 +485,7 @@ window.ScriptoriumEditorial={render,pieces,prepareFonts};
 <style>
 [hidden]{display:none!important}.otp-stage{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;position:relative;background:radial-gradient(ellipse at 18% 14%,#fffdf7 0%,#f7f2e7 47%,#eae1d1 100%)}.otp-card{width:min(100%,450px);background:#fffdfa;border:1px solid #dccbb1;border-radius:14px;box-shadow:0 15px 42px #43251b16;padding:34px 36px;position:relative}.otp-corner{position:absolute;width:53px;height:53px;color:#a67d42;opacity:.9;pointer-events:none}.otp-corner-tl{top:7px;left:7px}.otp-corner-tr{top:7px;right:7px;transform:scaleX(-1)}.otp-corner-bl{bottom:7px;left:7px;transform:scaleY(-1)}.otp-corner-br{bottom:7px;right:7px;transform:scale(-1)}.otp-card{padding-bottom:43px}.otp-card .otp-kicker{color:#8d622e;text-transform:uppercase;letter-spacing:.15em;font-weight:700;font-size:11px}.otp-card h1{font:600 28px/1.15 Georgia,serif;color:#632d35;margin:12px 0}.otp-card .otp-intro{color:#746e60;line-height:1.6;margin:0 0 24px}.otp-card label{display:block;font-weight:700;margin-bottom:15px}.otp-card input{width:100%;margin-top:6px;padding:12px;border:1px solid #d8cbb7;border-radius:6px;background:white}.otp-card .primary{width:100%;padding:13px;font-weight:700}.otp-card #otp-code{font-size:23px;letter-spacing:.22em;text-align:center}.otp-actions{display:flex;justify-content:space-between;gap:7px;margin-top:12px}.otp-actions button{font-size:12px;padding:9px}.otp-card .otp-status{color:#4d6357;min-height:23px;line-height:1.4;margin-bottom:0}.otp-error{color:#982f2f!important}.otp-note{color:#746e60;border-top:1px solid #e0d6c6;font-size:12px;padding-top:14px;margin-top:20px}.otp-note strong{color:#632d35}.otp-brand{text-align:center;margin:0 auto 26px;max-width:310px}.otp-brand svg{width:100%;height:auto;display:block}.otp-brand .otp-studio{display:block;color:#8d622e;font-size:10px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;margin-top:5px}.otp-card .otp-kicker{text-align:center}.otp-card h1{text-align:center}.otp-card .otp-intro{text-align:center}.otp-card button:disabled{cursor:not-allowed}.otp-stage .otp-actions button{min-width:0}@media(max-width:500px){.otp-stage{min-height:100vh;min-height:100dvh;padding:18px}.otp-card{padding:32px 22px 39px}.otp-corner{width:42px;height:42px}.otp-card h1{font-size:26px}}@media print{.otp-stage{display:none!important}}
 </style><script src="config.js?v=050"></script><script src="bridge-client.js?v=050"></script><script src="login.js?v=060"></script><script src="admin.js?v=050"></script><script src="repertoire.js?v=060" defer></script><style>.admin-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 28px);padding:0;overflow:auto;border:1px solid #d7c5aa;border-radius:12px;background:#fffdfa;color:#242d2b;box-shadow:0 15px 55px #24191033}.admin-dialog::backdrop{background:#1a1d1c7a}.admin-head{padding:20px 24px;background:#f7f2e7;border-bottom:1px solid #e0d6c8;display:flex;align-items:center;justify-content:space-between;gap:15px;position:sticky;top:0;z-index:1}.admin-head h2{font:600 25px Georgia,serif;color:#632d35;margin:0}.admin-head p{margin:5px 0 0;color:#746e60}.admin-close{font-size:22px;line-height:1;background:transparent;border:1px solid #d7c5aa;padding:6px 10px}.admin-body{padding:22px 24px}.admin-form-wrap{border:1px solid #ded2bf;padding:16px;border-radius:8px;background:white}.admin-form-wrap h3,.admin-list-head h3{color:#632d35;font-size:16px;margin:0 0 12px}.admin-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.admin-form-grid label{display:block;font-weight:700;color:#632d35}.admin-form-grid input{width:100%;margin-top:5px;padding:10px;border:1px solid #d2c8b6;border-radius:6px;min-width:0}.admin-form-actions{display:flex;gap:10px;margin-top:12px}.admin-dialog button.primary{background:#632d35;color:white}.admin-status{min-height:21px;color:#41634d;margin:10px 0}.admin-status.admin-error{color:#9b322d}.admin-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0}.admin-list-head h3{margin:0}.admin-count{font-size:12px;color:#746e60}.admin-row{display:grid;grid-template-columns:minmax(0,1fr) 125px 170px;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #e9e2d7}.admin-person{min-width:0;display:grid;gap:4px}.admin-person strong{font-size:14px;color:#632d35;overflow-wrap:anywhere}.admin-email{color:#746e60;font-size:12px;overflow-wrap:anywhere}.admin-meta{display:flex;gap:7px;align-items:start;flex-direction:column}.admin-badge{font-weight:700;font-size:11px;padding:3px 9px;border-radius:20px}.admin-badge.active{color:#24674c;background:#e3f0e7}.admin-badge.inactive{color:#805348;background:#f3e5e0}.admin-role,.admin-protected{font-size:12px;color:#746e60}.admin-actions{display:flex;gap:6px;flex-wrap:wrap}.admin-actions button{font-size:11px;padding:8px}.admin-danger{color:#9b322d}.admin-reactivate{color:#24674c}.admin-entry{border-color:#b79a72;color:#632d35;font-weight:700}.admin-form-note{font-size:12px;color:#746e60;margin:0 0 12px}@media(max-width:620px){.admin-body{padding:16px}.admin-head{padding:16px}.admin-form-grid{grid-template-columns:1fr}.admin-row{grid-template-columns:minmax(0,1fr) 95px;gap:8px}.admin-actions,.admin-protected{grid-column:1/-1}.admin-dialog{width:calc(100vw - 16px)}.admin-head h2{font-size:22px}}
-</style><style>.songs-dialog{width:min(1000px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;border:1px solid #d7c5aa;border-radius:12px;background:#fffdfa;color:#242d2b;box-shadow:0 15px 55px #24191033}
+</style><link rel="icon" type="image/svg+xml" href="favicon.svg?v=061"><style>.songs-dialog{width:min(1000px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;border:1px solid #d7c5aa;border-radius:12px;background:#fffdfa;color:#242d2b;box-shadow:0 15px 55px #24191033}
 .songs-dialog::backdrop{background:#2b212190}.songs-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:20px 24px;background:#f8f2e7;border-bottom:1px solid #e2d4bb}.songs-head h2{margin:3px 0;color:var(--ink);font-family:Georgia,serif;font-size:24px}.songs-head p{margin:2px 0;color:var(--muted)}.songs-head button{font-size:23px;line-height:1;padding:8px 14px}.songs-main{padding:18px 24px}.songs-tools{display:flex;align-items:flex-end;gap:8px}.songs-tools label{flex:1;margin:0}.songs-tools button{white-space:nowrap}.songs-admin-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.songs-grid{display:grid;grid-template-columns:minmax(220px,.75fr) minmax(0,1.25fr);gap:18px;align-items:start}.songs-list{display:grid;gap:6px;max-height:54vh;overflow:auto;align-content:start}.song-row-button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;width:100%;padding:11px 13px;min-width:0}.song-row-button span{min-width:0;overflow-wrap:anywhere}.song-row-button small{display:block;color:var(--muted);font-weight:400}.song-row-button.active{border-color:var(--ink);background:#f7ece3}.song-badge{font:600 11px/1.2 system-ui,sans-serif;border-radius:12px;padding:4px 7px;background:#eee1c8;color:#77541d;flex-shrink:0}.song-badge.live{background:#e0f0e5;color:#286140}.song-detail{background:#fff;border:1px solid #e6dac8;border-radius:9px;padding:15px;min-width:0}.song-detail h3{margin:0 0 12px;color:var(--ink);font-size:17px}.song-detail label{margin:0 0 10px;display:block}.song-detail input,.song-detail textarea,.song-detail select{width:100%;min-width:0;resize:vertical}.song-detail input[type=checkbox]{width:auto}.song-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.song-detail .check{display:flex;align-items:flex-start;gap:8px;font-weight:500}.song-detail .check input{flex:0 0 auto}.song-detail textarea[readonly],.song-detail input[readonly]{background:#f8f5ee;color:#333}.song-detail #song-save,.song-detail #song-insert{width:100%}#song-insert-panel{border-top:1px solid #e6dac8;padding-top:12px;margin-top:15px}#songs-status{min-height:1.3em;color:#40654c;margin:13px 0 0}#songs-status.songs-error{color:#a23b25}
 @media(max-width:680px){.songs-head,.songs-main{padding:15px}.songs-grid{grid-template-columns:1fr;gap:12px}.songs-list{max-height:32vh}.song-row{grid-template-columns:1fr}.songs-admin-tools button{flex:1}.songs-tools{gap:6px}.songs-tools input{width:100%}}
 </style></head>
