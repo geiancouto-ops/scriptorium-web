@@ -6,11 +6,11 @@
  const msg=(s,error=false)=>{el('otp-status').textContent=s;el('otp-status').classList.toggle('otp-error',error)};
  const raw=(action,args)=>window.ScriptoriumRPC('scriptoriumRpc',action,args);
  function viewLogin(){
-  el('otp-panel').hidden=false;el('workspace').hidden=true;el('logout').hidden=true;el('save').hidden=true;el('download').hidden=true;
+  document.querySelector('header.app-header').hidden=true;el('otp-panel').hidden=false;el('workspace').hidden=true;el('logout').hidden=true;el('save').hidden=true;el('download').hidden=true;
   el('save-status').textContent='Acesso privado';
  }
  function viewApp(){
-  el('otp-panel').hidden=true;el('workspace').hidden=false;el('logout').hidden=false;el('save').hidden=false;el('download').hidden=false;
+  document.querySelector('header.app-header').hidden=false;el('otp-panel').hidden=true;el('workspace').hidden=false;el('logout').hidden=false;el('save').hidden=false;el('download').hidden=false;
  }
  function tick(){
   const rem=Math.max(0,Math.ceil((waitUntil-Date.now())/1000));const b=el('otp-resend');b.disabled=busy||rem>0;b.textContent=rem>0?'Reenviar em '+rem+'s':'Reenviar código';
