@@ -1,0 +1,1 @@
+window.CertificateProduction=true;window.CertificatePageLayout=true;

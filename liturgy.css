@@ -1,0 +1,11 @@
+.model-help{margin:0 0 14px;font-size:12px;line-height:1.45}
+.liturgia-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end;margin-bottom:12px}
+.liturgia-controls>label{margin:0;min-width:0}
+.liturgia-controls>button,.liturgia-source{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:9px 11px;height:42px;white-space:nowrap;font-size:12px;font-weight:650;box-sizing:border-box}
+.liturgia-controls svg{flex:none}
+.liturgia-source{border:1px solid #d8c9b4;background:#fffdfa;color:#632d35;text-decoration:none}
+.liturgia-source:hover{background:#f6eee2}
+.liturgia-source:focus-visible{outline:2px solid #ad7b49;outline-offset:2px}
+#liturgia-box{container-type:inline-size}
+@container (max-width:480px){.liturgia-controls{grid-template-columns:1fr 1fr}.liturgia-controls>label{grid-column:1/-1}.liturgia-controls>button,.liturgia-source{width:100%;padding:9px 5px}}
+@container (max-width:315px){.liturgia-controls{grid-template-columns:1fr}.liturgia-controls>label{grid-column:auto}}

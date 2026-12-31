@@ -1,0 +1,10 @@
+#autosave-status{font-size:.76rem;line-height:1.3;max-width:290px;color:#62574d}
+#autosave-status.autosave-error{color:#9b3728}
+#draft-section{border-block:1px solid #e3d9c8;margin:16px 0;padding:12px 0}
+#draft-section h3{font-family:Georgia,serif;font-size:1.12rem;margin:0 0 5px;color:#632d35}
+#draft-section p{font-size:.8rem;color:#6b6257;margin:0 0 8px}
+.draft-card{padding:10px 0;border-bottom:1px solid #ede7dd;display:grid;gap:5px}
+.draft-card strong,.draft-card small{overflow-wrap:anywhere}
+.draft-card small{color:#645b50}.draft-actions{display:flex;gap:6px;flex-wrap:wrap}
+.draft-actions button{font-size:.75rem;padding:6px 8px}
+@media print{#autosave-status,#draft-section{display:none!important}}

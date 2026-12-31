@@ -1,0 +1,33 @@
+/* Top navigation derived from Scriptorium's established wine and gold identity. */
+header.app-header{display:grid;grid-template-columns:minmax(215px,1fr) minmax(300px,430px) minmax(330px,1fr);grid-template-areas:"brand nav actions";align-items:center;gap:10px 16px;padding:16px 24px 21px;background:#fffdfa}
+header.app-header>.brand{grid-area:brand;min-width:0}
+header.app-header>.top-actions{grid-area:actions;justify-content:flex-end;position:relative;flex-wrap:nowrap;gap:7px}
+header.app-header>.top-actions .status{position:absolute;right:0;bottom:-17px;font-size:10px;white-space:nowrap}
+header.app-header>.top-actions button{white-space:nowrap;padding:9px 11px;font-size:12px}
+.studio-nav-zone{grid-area:nav;display:flex;justify-content:center;min-width:0}
+.studio-nav{position:relative;isolation:isolate;display:flex;justify-content:space-evenly;gap:6px;width:min(430px,100%);border-radius:13px;padding:8px 12px 4px;color:#fff9ec}
+.studio-nav:before{content:"";position:absolute;inset:0;z-index:-1;border-radius:13px;background:#632d35;clip-path:var(--nav-outline,inset(0 round 13px))}
+.studio-nav-btn{position:relative;min-width:0;flex:1;display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-start;gap:0;border:0!important;background:transparent!important;color:#fff9ec;padding:0 2px;white-space:nowrap;font-weight:650;line-height:1.2}
+.studio-nav-btn .nav-orb{width:36px;height:34px;display:grid;place-items:center;background:transparent;color:#fff9ec;transition:transform .18s ease}
+.studio-nav-btn .nav-orb svg{width:23px;height:23px}
+.studio-nav-btn .nav-label{font-size:12px;letter-spacing:.12px}
+.studio-nav-btn.current .nav-orb{color:#956a2f;transform:translateY(11px);background:transparent;outline:0;border:0;box-shadow:none}
+.studio-nav-btn.current .nav-label{color:#f9e1a3;font-weight:750}
+.studio-nav-btn:not(.current):hover .nav-orb{color:#fae1ab}
+.studio-nav-btn:focus-visible{outline:2px solid #f9e1a3!important;outline-offset:0}
+.shell{grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:calc(100vh - 95px)}
+.preview-pane{grid-column:auto}
+.editor,.preview-pane{min-width:0}
+.studio-empty{display:none;grid-column:1/-1;text-align:center;padding:50px 20px}
+.shell:has(#editor[hidden]) .studio-empty{display:block}
+.projects-dialog{width:min(560px,calc(100vw - 28px));max-height:calc(100dvh - 32px);padding:26px;border:1px solid #d7c5aa;border-radius:12px;background:#fffdfa;box-shadow:0 18px 55px #24191033}
+.projects-dialog::backdrop{background:#2b212190}
+.projects-dialog #projects-close{position:absolute;right:16px;top:16px;background:white;font-size:23px;line-height:1;padding:8px 12px}
+.projects-dialog .side-actions{grid-template-columns:1fr 1fr;gap:10px}
+.projects-dialog #project-list{max-height:52vh;overflow:auto}
+.projects-dialog .account{margin:8px 0 14px}
+@media(max-width:1250px){header.app-header>.brand .brand-caption{display:none}}
+@media(max-width:1000px){header.app-header{position:static;grid-template-columns:minmax(0,1fr) minmax(320px,1fr);grid-template-areas:"brand brand" "nav actions";gap:8px 12px}.brand{justify-content:center}.shell{grid-template-columns:1fr}.preview-pane{grid-column:1}}
+@media(max-width:650px){header.app-header{grid-template-columns:1fr;grid-template-areas:"brand" "nav" "actions";gap:14px;padding:10px 14px 12px}header.app-header>.brand{justify-content:center}header.app-header>.top-actions{justify-content:center;flex-wrap:wrap;gap:6px}.top-actions .status{position:static!important;width:100%;text-align:center;font-size:11px;order:1}.top-actions button{padding:8px 10px;font-size:12px}.studio-nav{padding:8px 7px 4px;gap:4px}.studio-nav-btn .nav-label{font-size:11px}.projects-dialog{padding:20px}}
+@media(prefers-reduced-motion:reduce){.studio-nav-btn .nav-orb{transition:none}}
+@media print{.studio-nav-zone,.projects-dialog,.studio-empty{display:none!important}.shell{display:block!important}}

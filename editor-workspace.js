@@ -1,0 +1,358 @@
+
+'use strict';
+const $=i=>document.getElementById(i);
+const MODELS={"primeira": ["Primeira Eucaristia", "dia", ["Ritos iniciais", "Liturgia da Palavra", "Renovação das promessas batismais", "Preces dos fiéis", "Liturgia eucarística", "Rito da Comunhão", "Ritos finais", "Catequese eucarística"]], "crisma": ["Crisma", "dia", ["Ritos iniciais", "Liturgia da Palavra", "Apresentação dos crismandos e homilia", "Renovação das promessas batismais", "Imposição das mãos e unção", "Oração dos fiéis", "Liturgia eucarística", "Ritos finais"]], "batismo": ["Batismo", "manual", ["Acolhida", "Liturgia da Palavra", "Ritos do Batismo", "Ritos conclusivos"]], "matrimonio": ["Matrimônio", "manual", ["Ritos iniciais", "Liturgia da Palavra", "Rito do matrimônio", "Oração dos fiéis", "Liturgia eucarística (se celebrada dentro da Missa)", "Bênção nupcial e ritos finais"]], "padroeiro": ["Festa de Padroeiro", "manual", ["Apresentação", "Programação da festa", "Equipes de serviço", "Novena ou oração própria", "Santa Missa e repertório", "Cantos complementares"]], "votos_temp": ["Profissão religiosa temporária", "manual", ["Ritos iniciais", "Liturgia da Palavra", "Rito da profissão segundo o próprio instituto", "Preces e liturgia eucarística", "Ritos finais"]], "votos_perp": ["Profissão religiosa perpétua", "manual", ["Ritos iniciais", "Liturgia da Palavra", "Rito da profissão segundo o próprio instituto", "Preces e liturgia eucarística", "Ritos finais"]], "missa": ["Santa Missa", "dia", ["Ritos iniciais", "Liturgia da Palavra", "Oração dos fiéis", "Liturgia eucarística", "Rito da Comunhão", "Ritos finais"]], "poesia": ["Livro literário", "manual", ["Apresentação", "Poemas ou capítulos", "Agradecimentos"]], "ordenacao_presbiteral": ["Ordenação presbiteral", "manual", ["Ritos iniciais", "Liturgia da Palavra", "Rito da ordenação presbiteral", "Liturgia eucarística", "Rito da Comunhão", "Ritos finais"]], "ordenacao_diaconal": ["Ordenação diaconal", "manual", ["Ritos iniciais", "Liturgia da Palavra", "Rito da ordenação diaconal", "Liturgia eucarística", "Rito da Comunhão", "Ritos finais"]], "posse": ["Santa Missa com os ritos de posse canônica", "manual", ["Ritos iniciais", "Liturgia da Palavra", "Ritos de posse canônica", "Liturgia eucarística", "Rito da Comunhão", "Ritos finais"]]};
+const LABELS={section:"Seção",reading:"Leitura",song:"Canto",dialogue:"Diálogo / rito",rubric:"Rubrica",text:"Texto",poem:"Poema"};
+const FIELDS=['title','parish','date','time','celebrant','readingMode','format','editorialStyle','theme','columns','fontSize','readingsApproved','reviewed'];
+let p=null, projectId=null, version=0, savedList=[], dirty=false, editNo=0, selected=-1, busy=false, requestId=null, pendingSave=null;
+const clone=obj=>JSON.parse(JSON.stringify(obj));
+function rpc(method,...args){return window.ScriptoriumLogin.rpc(method,...args)}
+function status(s,err=false){$('save-status').textContent=s;$('save-status').style.color=err?'#a23b25':''}
+function markDirty(review=true){editNo++;dirty=true;requestId=null;if(review){p.reviewed=false;$('reviewed').checked=false}status('Alterações não salvas');$('preview-status').textContent='Prévia desatualizada. Atualize antes de imprimir.';ScriptoriumAutosave.changed()}
+function element(tag,text,css){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(css)e.className=css;return e}
+function propLabel(name,value,change,area=false){const l=element('label',name),i=element(area?'textarea':'input');i.value=value??'';if(area)i.rows=6;i.addEventListener('input',()=>change(i.value));l.append(i);return l}
+function button(label,action,title){const b=element('button',label);b.type='button';if(title){b.title=title;b.setAttribute('aria-label',title)}b.addEventListener('click',action);return b}
+function setBusy(on){busy=on;$('editor').inert=on;$('save').disabled=on||!p;$('new').disabled=on;$('open-json').disabled=on;$('download').disabled=on||!p;for(const b of $('project-list').querySelectorAll('button'))b.disabled=on}
+function allowLeave(){return ScriptoriumAutosave.allowLeave()}
+function template(kind){const t=MODELS[kind];return {schema:1,kind,title:t[0],parish:'',date:'',time:'',celebrant:'',readingMode:t[1],theme:'azul',fontSize:11,format:'a5',columns:1,editorialStyle:'classico',readingsApproved:false,reviewed:false,blocks:t[2].flatMap(title=>[{kind:'section',title,text:'',state:'ready'},...(title==='Liturgia da Palavra'?['Primeira leitura','Salmo responsorial','Aclamação ao Evangelho','Evangelho'].map(s=>({kind:'reading',title:s,text:'',state:'pending'})):[{kind:title.includes('Poemas')?'poem':'text',title,text:'',state:'pending'}])])}}
+function normalize(o){if(!o||o.schema!==1||!Object.hasOwn(MODELS,o.kind)||!Array.isArray(o.blocks)||o.blocks.length>300||o.blocks.some(b=>!b||!Object.hasOwn(LABELS,b.kind)||typeof b.title!=='string'||typeof b.text!=='string'))throw new Error('Arquivo de projeto inválido.');o=clone(o);o.format=['a5','a4','folheto'].includes(o.format)?o.format:'a5';o.columns=o.format==='folheto'?3:o.format==='a5'?1:Math.min(2,Math.max(1,Number(o.columns)||1));o.editorialStyle=['classico','mariano','folheto'].includes(o.editorialStyle)?o.editorialStyle:'classico';return o}
+function renderList(){window.ScriptoriumProjects.render();}
+function openProject(data,id=null,v=0,isDirty=true){ScriptoriumAutosave.beforeOpen();if($('projects-dialog').open)$('projects-dialog').close();p=normalize(data);projectId=id;version=v;selected=-1;dirty=isDirty;editNo++;requestId=null;pendingSave=null;for(const k of FIELDS){const el=$(k);if(el.type==='checkbox')el.checked=!!p[k];else el.value=String(p[k]??'')}$('kind').value=p.kind;$('kind').disabled=false;syncColumns();resetDay();renderFontLabels();renderBlocks();renderList();$('editor').hidden=false;$('preview-pane').hidden=false;setBusy(false);status(isDirty?'Novo rascunho, ainda não salvo':'Projeto salvo no Drive');ScriptoriumAutosave.afterOpen(isDirty);window.ScriptoriumEditorTabs?.reset(p.kind);preview(false)}
+function syncColumns(){const fmt=p.format;for(const opt of $('columns').options)opt.disabled=fmt==='folheto'?opt.value!=='3':fmt==='a5'?opt.value!=='1':opt.value==='3';p.columns=fmt==='folheto'?3:fmt==='a5'?1:Math.min(2,Math.max(1,Number(p.columns)||1));$('preview-fold').disabled=$('print-fold').disabled=fmt==='a4';$('columns').value=String(p.columns)}
+function renderBlocks(){const target=$('block-list');target.replaceChildren();p.blocks.forEach((b,i)=>{const box=element('article',undefined,'block'+(b.kind==='section'?' section-block':''));const label=element('span',(i+1)+' · '+LABELS[b.kind]+'  ·  '+(b.kind==='section'?'':b.state==='ready'?'Conferido':'Pendente'),'tag '+(b.state==='ready'?'ready':'pending'));const tools=element('div',undefined,'block-tools');tools.append(button(selected===i?'Recolher':'Editar',()=>{selected=selected===i?-1:i;renderBlocks()}),button('↑',()=>move(i,-1),'Mover bloco acima'),button('↓',()=>move(i,1),'Mover bloco abaixo'),button('×',()=>{if(!b.text||confirm('Remover este bloco?')){p.blocks.splice(i,1);selected=-1;markDirty();renderBlocks()}},'Remover bloco'));const head=element('div',undefined,'block-head');head.append(label,tools);box.append(head);if(selected!==i)box.append(element('h3',b.title||'Sem título'));else{let change=(k,v)=>{b[k]=v;if(b.kind!=='section')b.state='pending';markDirty();if(b.kind!=='section'){let check=box.querySelector('input[type=checkbox]');if(check)check.checked=false}};box.append(propLabel('Título',b.title,v=>change('title',v)));if(b.kind!=='section'){if(b.kind==='reading')box.append(propLabel('Referência bíblica',b.ref,v=>change('ref',v)));if(b.kind==='song'||b.kind==='poem')box.append(propLabel('Autor',b.author,v=>change('author',v)));if(b.kind==='song'||b.kind==='reading')box.append(propLabel(b.kind==='song'?'Refrões / respostas (uma linha por trecho)':'Refrão (trecho presente no texto)',b.refrain,v=>change('refrain',v),true));box.append(propLabel('Opção / etiqueta lateral',b.option,v=>change('option',v)),propLabel('Texto',b.text,v=>change('text',v),true),propLabel('Fonte / autorização',b.source,v=>change('source',v)));const l=element('label',undefined,'check'),c=element('input');c.type='checkbox';c.checked=b.state==='ready';c.onchange=()=>{if(c.checked&&!b.text.trim()){c.checked=false;status('Insira o conteúdo antes de conferir.',true);return}b.state=c.checked?'ready':'pending';markDirty();label.textContent=(i+1)+' · '+LABELS[b.kind]+'  ·  '+(c.checked?'Conferido':'Pendente')};l.append(c,document.createTextNode('Texto conferido'));box.append(l)}}target.append(box)})}
+function move(i,dir){let j=i+dir;if(j<0||j>=p.blocks.length)return;[p.blocks[i],p.blocks[j]]=[p.blocks[j],p.blocks[i]];selected=j;markDirty();renderBlocks()}
+function collectChanges(k){let e=$(k);p[k]=e.type==='checkbox'?e.checked:['fontSize','columns'].includes(k)?Number(e.value):e.value;if(k==='format')syncColumns();if(['date','time','readingMode'].includes(k)){p.readingsApproved=false;$('readingsApproved').checked=false;for(const b of p.blocks)if(b.fromDaily)b.state='pending';resetDay();renderBlocks()}markDirty(!['reviewed','readingsApproved'].includes(k));if(k==='date'&&p.date&&p.readingMode==='dia')$('lookup-day').click()}
+for(const k of FIELDS)$(k).addEventListener($(k).tagName==='INPUT'&&$(k).type==='text'?'input':'change',()=>collectChanges(k));
+$('add-block').onclick=()=>{if(p.blocks.length>=300)return status('Limite de 300 blocos.',true);let kind=$('block-type').value,at=selected>=0?selected+1:p.blocks.length;p.blocks.splice(at,0,{kind,title:'',text:'',state:kind==='section'?'ready':'pending'});selected=at;markDirty();renderBlocks()};
+for(const [k,n] of [['art','Arte sacra (PNG/JPG)'],['crest','Brasão / logotipo (PNG/JPG)'],['watermark','Marca-d’água (PNG/JPG)']]){let r=element('div',undefined,'art-row'),l=element('label',n),f=element('input');f.type='file';f.accept='image/png,image/jpeg';l.append(f);f.onchange=async()=>{let file=f.files[0];if(!file)return;if(!['image/png','image/jpeg'].includes(file.type)||file.size>650000){status('Use PNG ou JPEG de até 650 KB por imagem.',true);f.value='';return}try{p[k]=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(String(reader.result));reader.onerror=rej;reader.readAsDataURL(file)});markDirty();preview(false)}catch{status('Falha ao ler imagem.',true)}finally{f.value=''}};r.append(l,button('Remover',()=>{delete p[k];markDirty();preview(false)}));$('art-inputs').append(r)}
+const fontLabels={};
+function renderFontLabels(){for(const [k,v] of Object.entries(fontLabels))v.textContent=p?.[k]?.name||'Fonte do estilo editorial'}
+for(const [k,n] of [['fontTitle','Fonte dos títulos'],['fontBody','Fonte do corpo do texto']]){
+ const r=element('div',undefined,'art-row'),l=element('label',n),f=element('input');f.type='file';f.accept='.ttf,.otf';f.setAttribute('aria-label',n);const hint=element('span','Fonte do estilo editorial','status');fontLabels[k]=hint;l.append(hint,f);
+ f.onchange=async()=>{let file=f.files[0];if(!file)return;try{const ext=file.name.toLowerCase().split('.').pop();if(!['ttf','otf'].includes(ext)||file.size>1200000)throw Error('Use arquivo TTF ou OTF de até 1,2 MB.');const raw=await new Promise((ok,no)=>{const rd=new FileReader();rd.onload=()=>ok(String(rd.result));rd.onerror=no;rd.readAsDataURL(file)});let candidate={name:file.name.slice(0,120),data:'data:font/'+ext+';base64,'+raw.split(',')[1]};const old=p;await window.ScriptoriumEditorial.prepareFonts({[k]:candidate});if(old!==p)return;p[k]=candidate;renderFontLabels();markDirty();await preview(false)}catch(e){status(e.message||'Não foi possível carregar a fonte.',true)}finally{f.value=''}};
+ r.append(l,button('Remover',()=>{delete p[k];renderFontLabels();markDirty();preview(false)}));$('font-inputs').append(r);
+}
+let previewRequest=0;
+let fit=true;
+function fitPreview(){const target=$('preview'),sheets=target.querySelectorAll('.se-side').length?target.querySelectorAll('.se-side'):target.querySelectorAll('.se-sheet');sheets.forEach(s=>s.style.zoom='1');if(fit&&sheets.length){const width=sheets[0].offsetWidth,canvas=target.querySelector('.se-output'),available=Math.max(140,canvas.clientWidth-26),scale=Math.min(1,available/width);sheets.forEach(s=>s.style.zoom=String(scale))}}
+$('fit-preview').onclick=()=>{fit=!fit;$('fit-preview').querySelector('.action-label').textContent=fit?'Ajustar à tela':'Tamanho real';$('fit-preview').setAttribute('aria-pressed',String(fit));fitPreview()};
+window.addEventListener('resize',fitPreview);
+let day=null, dayToken=0;
+function resetDay(){day=null;dayToken++;$('day-options').hidden=true;$('day-authorized').checked=false;$('lookup-day').disabled=p.readingMode==='manual';$('day-status').textContent=p.readingMode==='manual'?'Insira e confirme as leituras próprias.':'Escolha a data e consulte as celebrações.';$('liturgia-box').hidden=p.kind==='poesia'}
+function presentDay(c){$('day-choices').replaceChildren();for(const [i,r] of c.readings.entries()){const l=element('label',r.label),sl=element('select');sl.dataset.index=i;sl.setAttribute('aria-label',r.label);r.options.forEach((o,j)=>sl.append(new Option(o.ref+(o.title?' · '+o.title:''),j)));l.append(sl);$('day-choices').append(l)}}
+$('lookup-day').onclick=async()=>{if(!p.date)return $('day-status').textContent='Informe a data.';const date=p.date,t=++dayToken;$('lookup-day').disabled=true;$('day-status').textContent='Consultando…';try{const d=await rpc('getDailyReadings',date,false);if(t!==dayToken||p.date!==date)return;day=d;$('day-celebration').replaceChildren(new Option('Selecione a celebração',''));d.celebrations.forEach((c,i)=>$('day-celebration').append(new Option(c.title+' · '+c.color,i)));$('day-choices').replaceChildren();$('day-options').hidden=false;$('day-status').textContent='Confira a celebração correspondente à data e ao horário.';if(d.celebrations.length===1){$('day-celebration').value='0';const c=d.celebrations[0];presentDay(c);if(p.liturgyDate!==date||!p.celebration){p.celebration={id:c.id,title:c.title,color:c.color};p.liturgyDate=date;markDirty(false);preview(false)}}}catch(e){if(t===dayToken)$('day-status').textContent=e.message}finally{if(t===dayToken)$('lookup-day').disabled=p.readingMode==='manual'}};
+$('day-celebration').onchange=()=>{const v=$('day-celebration').value;if(v==='')return $('day-choices').replaceChildren();presentDay(day.celebrations[Number(v)])};
+async function importDay(full){if(!day||day.date!==p.date||$('day-celebration').value==='')return $('day-status').textContent='Consulte e selecione uma celebração.';if(full&&!$('day-authorized').checked)return $('day-status').textContent='Confirme a autorização para importar os textos.';const date=p.date,token=dayToken,idx=Number($('day-celebration').value),choice=Array.from($('day-choices').querySelectorAll('select')).map(e=>Number(e.value));const c=day.celebrations[idx];if(!c.readings.length||choice.length!==c.readings.length)return $('day-status').textContent='Conjunto de leituras incompleto.';try{let row=c;if(full){let d=await rpc('getDailyReadings',date,true);if(token!==dayToken||date!==p.date)return;row=d.celebrations.find(x=>x.id===c.id&&x.title===c.title);if(!row||row.readings.length!==c.readings.length||row.readings.some((r,i)=>r.label!==c.readings[i].label||!r.options[choice[i]]||r.options[choice[i]].ref!==c.readings[i].options[choice[i]]?.ref))throw Error('As opções da fonte mudaram. Consulte novamente.')}let block=row.readings.map((r,i)=>{let o=r.options[choice[i]];if(!o)throw Error('Seleção inválida.');return {kind:'reading',title:r.label,text:full?[o.refrain,o.text].filter(Boolean).join('\n\n'):'',...(full&&typeof o.refrain==='string'&&o.refrain.trim()?{refrain:o.refrain}:{}),ref:o.ref,source:'API Liturgia Diária V3 · '+date+' · conferir CNBB',state:'pending',fromDaily:true,sourceDate:date}});let at=p.blocks.findIndex(b=>b.kind==='section'&&(b.title==='Liturgia da Palavra'||b.slot==='palavra'));if(at<0)throw Error('Crie uma seção Liturgia da Palavra antes de inserir.');let end=at+1;while(end<p.blocks.length&&p.blocks[end].kind!=='section')end++;const old=p.blocks.slice(at+1,end);if(old.some(b=>b.kind==='reading'&&b.text.trim())&&!confirm('Substituir as leituras atuais desta seção? Outros blocos serão mantidos.'))return;const kept=old.filter(b=>b.kind!=='reading');p.blocks.splice(at+1,end-at-1,...block,...kept);p.celebration={id:c.id,title:c.title,color:c.color};p.liturgyDate=date;p.readingsApproved=false;$('readingsApproved').checked=false;selected=-1;markDirty();renderBlocks();preview(false);$('day-status').textContent='Leituras importadas para revisão. Confirme com o celebrante.'}catch(e){$('day-status').textContent=e.message}}
+$('insert-refs').onclick=()=>importDay(false);$('insert-texts').onclick=()=>importDay(true);
+function finalErrors(){const errs=[];if(!p.reviewed)errs.push('Confirme a revisão geral.');if(!p.title?.trim()||(p.kind!=='poesia'&&(!p.parish?.trim()||!p.date)))errs.push('Preencha os dados da celebração.');if(p.kind!=='poesia'&&!p.readingsApproved)errs.push('Confirme os ritos e as leituras.');if(!p.blocks.length||p.blocks.some((b,i)=>b.kind==='section'?(!b.title.trim()||i===p.blocks.length-1||p.blocks[i+1].kind==='section'):(!b.text.trim()||b.state!=='ready')))errs.push('Há blocos vazios, seções sem conteúdo ou textos pendentes.');if(p.blocks.some(b=>b.fromDaily&&b.sourceDate!==p.date))errs.push('Há leituras de outra data.');return errs}
+async function preview(final,impose=false){if(!p)return false;if(!final&&!impose&&window.ScriptoriumEditorTabs&&!window.ScriptoriumEditorTabs.shouldRenderPreview()){previewRequest++;$('preview-status').textContent='Abra a prévia para atualizar a composição.';return false;}const token=++previewRequest,stamp=editNo,snapshot=p;const target=$('preview');if(final){let errs=finalErrors();if(errs.length){$('preview-status').textContent=errs.join(' ');return false}}try{await window.ScriptoriumEditorial.prepareFonts(snapshot);if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;const r=window.ScriptoriumEditorial.render(p,target,{format:p.format,columns:p.columns,editorialStyle:p.editorialStyle,final,impose});$('preview-status').textContent=(final?'Revisão final · ':'Rascunho · ')+(impose?(r?.sheets??'')+' folha(s), '+(r?.sides??'')+' face(s). ':(r?.pages??'')+' página(s). ')+(r?.warnings??[]).join(' ');fitPreview();return true}catch(e){$('preview-status').textContent=e.message||'Erro na diagramação.';return false}}
+$('refresh-preview').onclick=()=>preview(false);$('preview-fold').onclick=()=>preview(false,true);$('print-draft').onclick=async()=>{if(await preview(false))window.print()};$('print-final').onclick=async()=>{if(await preview(true))window.print()};$('print-fold').onclick=async()=>{if(await preview(true,true))window.print()};
+function showNewModel(kind,fromEditor=false){if(!allowLeave())return;if($('projects-dialog').open)$('projects-dialog').close();if(kind)$('new-kind').value=kind;$('new-model-note').textContent=fromEditor?'Será criado um projeto independente. Seu projeto atual não terá o modelo nem os blocos substituídos.':'Escolha uma celebração ou livro literário para começar com a estrutura base.';$('new-dialog').showModal()}
+$('new').onclick=()=>showNewModel(null);
+$('kind').onchange=()=>{const desired=$('kind').value;$('kind').value=p.kind;if(desired!==p.kind)showNewModel(desired,true)};
+$('cancel-new').onclick=()=>$('new-dialog').close();$('confirm-new').onclick=()=>{if(!allowLeave())return;$('new-dialog').close();openProject(template($('new-kind').value))};
+$('open-json').onclick=()=>{if(allowLeave())$('file-json').click()};$('file-json').onchange=async()=>{try{const f=$('file-json').files[0];if(!f)return;if(f.size>8500000)throw new Error('Projeto muito grande.');openProject(normalize(JSON.parse(await f.text())));markDirty(false)}catch(e){status(e.message,true)}finally{$('file-json').value=''}};
+$('download').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));const a=element('a');a.href=url;a.download='Scriptorium_projeto.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
+/* Both automatic and explicit saves use the existing revision/idempotency RPC. */
+async function saveToDrive(auto=false){
+ if(busy||!p)return false;
+ if(!dirty&&!pendingSave){if(!auto)status('Projeto já salvo no Drive');return true}
+ if(!ScriptoriumAutosave.canSaveManual()){if(!auto)status('A revisão do Drive mudou. Recupere seu rascunho como cópia em Projetos.',true);return false}
+ if(!auto)ScriptoriumAutosave.resetManualBlock();
+ if(navigator.onLine===false){const local=await ScriptoriumAutosave.flush();status(local?'Sem conexão. Rascunho mantido neste navegador.':'Sem conexão e sem proteção local. Exporte o projeto.',true);return false}
+ const c=ScriptoriumAutosave.identity();if(!c)return false;
+ busy=true;$('save').disabled=$('new').disabled=$('open-json').disabled=$('download').disabled=true;for(const b of $('project-list').querySelectorAll('button'))b.disabled=true;
+ if(!pendingSave)pendingSave={stamp:editNo,data:clone(p),id:projectId,version,requestId:crypto.randomUUID()};
+ const op=pendingSave;
+ status(auto?'Salvando automaticamente no Drive…':'Salvando no Drive…');
+ try{
+  const durable=await ScriptoriumAutosave.beginSave(op,!auto);
+  if(ScriptoriumAutosave.identity()!==c)return false;
+  if(!durable){
+   status('Não foi possível guardar a operação neste navegador. Exporte o projeto para preservar suas alterações.',true);
+   if(auto)return false;
+   // Explicit Save still works online with the same in-memory request ID.
+   // A lost response remains pending, and leaving requires explicit warning.
+   status('Salvando no Drive sem cópia local; não feche esta página.',true);
+  }
+  const r=await rpc('saveProject',{...(op.id?{id:op.id}:{}),baseVersion:op.version,requestId:op.requestId,project:op.data});
+  if(ScriptoriumAutosave.identity()!==c)return false;
+  if(!r?.id||!Number.isInteger(r.version)||r.version<1)throw new Error('O Drive não confirmou a revisão gravada.');
+  projectId=r.id;version=r.version;pendingSave=null;requestId=null;dirty=op.stamp!==editNo;
+  const item={id:r.id,version:r.version,updatedAt:r.updatedAt,title:op.data.title,kind:op.data.kind};
+  savedList=[item,...savedList.filter(x=>x.id!==r.id)];renderList();
+  status(dirty?'Salvo; há alterações novas':'Salvo no Drive · revisão '+version);
+  await ScriptoriumAutosave.confirmed(c);return true;
+ }catch(e){
+  if(ScriptoriumAutosave.identity()!==c)return false;
+  if(e.code&&['INVALID_INPUT','CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND','LIMIT'].includes(e.code))pendingSave=null;
+  status(e.message+(pendingSave?' Gravação não confirmada; será mantido o mesmo identificador.':''),true);
+  await ScriptoriumAutosave.failed(c,e.code,!!pendingSave);return false;
+ }finally{if(ScriptoriumAutosave.identity()===c)setBusy(false)}
+}
+$('save').onclick=()=>saveToDrive(false);
+
+window.addEventListener('beforeunload',e=>{if(!ScriptoriumAutosave.durable()){ScriptoriumAutosave.flush();e.preventDefault();e.returnValue=''}});
+for(const [id,v] of Object.entries(MODELS)){for(const k of ['kind','new-kind'])$(k).append(new Option(v[0],id))}
+/* Drafts are device-local project data only. No login token, secrets or raw
+ * email are persisted. A fresh verified bootstrap is mandatory to view them. */
+'use strict';
+const ScriptoriumAutosave=(()=>{
+ const DB='scriptorium-drafts-v1',STORE='drafts',LOCKS='leases',owner=crypto.randomUUID();
+ const LOCAL_DELAY=250,DRIVE_DELAY=60000,LEASE=45000;
+ let dbPromise=null,principal=null,active=null,recovery=null,localTimer=null,driveTimer=null,generation=0,heartbeat=null;
+ const message=(text,error=false)=>{const n=$('autosave-status');if(n){n.textContent=text;n.classList.toggle('autosave-error',error)}};
+ function database(){
+  if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
+   const req=indexedDB.open(DB,1);
+   req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains(STORE))d.createObjectStore(STORE,{keyPath:'key'}).createIndex('principal','principal');if(!d.objectStoreNames.contains(LOCKS))d.createObjectStore(LOCKS,{keyPath:'key'})};
+   req.onerror=()=>reject(req.error||Error('IndexedDB indisponível'));
+   req.onblocked=()=>reject(Error('Armazenamento bloqueado'));
+   req.onsuccess=()=>{req.result.onversionchange=()=>{req.result.close();dbPromise=null};resolve(req.result)};
+  }).catch(e=>{dbPromise=null;throw e});
+  return dbPromise;
+ }
+ function transaction(store,mode,action){
+  return database().then(db=>new Promise((resolve,reject)=>{
+   const tx=db.transaction(store,mode);let result;
+   tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('Falha de armazenamento'));
+   try{action(tx.objectStore(store),v=>{result=v})}catch(e){tx.abort();reject(e)}
+  }));
+ }
+ function put(record){return transaction(STORE,'readwrite',s=>s.put(record))}
+ function remove(key){return transaction(STORE,'readwrite',s=>s.delete(key))}
+ function list(who=principal){if(!who)return Promise.resolve([]);return transaction(STORE,'readonly',(s,done)=>{const r=s.index('principal').getAll(who);r.onsuccess=()=>done(r.result.filter(x=>x.principal===who&&x.data).sort((a,b)=>b.updatedAt-a.updatedAt))})}
+ function get(key){return transaction(STORE,'readonly',(s,done)=>{const r=s.get(key);r.onsuccess=()=>done(r.result)})}
+ function leaseClaim(key){
+  return transaction(LOCKS,'readwrite',(s,done)=>{const r=s.get(key);r.onsuccess=()=>{const current=r.result;if(current&&current.owner!==owner&&current.until>Date.now()){done(false);return}s.put({key,owner,until:Date.now()+LEASE});done(true)}});
+ }
+ async function lock(key){
+  if(navigator.locks?.request){
+   let release,acquired;const ready=new Promise(ok=>{acquired=ok}),hold=new Promise(ok=>{release=ok});
+   navigator.locks.request('scriptorium-draft:'+key,{ifAvailable:true},async l=>{acquired(!!l);if(l)await hold}).catch(()=>acquired(false));
+   return await ready?{release,renew:async()=>true}:null;
+  }
+  if(!await leaseClaim(key))return null;
+  return {renew:()=>leaseClaim(key),release:()=>transaction(LOCKS,'readwrite',(s)=>{const r=s.get(key);r.onsuccess=()=>{if(r.result?.owner===owner)s.delete(key)}}).catch(()=>{})};
+ }
+ async function principalKey(user){
+  const email=typeof user?.email==='string'?user.email.trim().toLowerCase():'';
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Identidade verificada indisponível');
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('scriptorium-drafts-v1:'+email));
+  return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
+ }
+ function clearTimers(){clearTimeout(localTimer);clearTimeout(driveTimer);localTimer=driveTimer=null}
+ function sig(){return JSON.stringify([editNo,projectId,version,pendingSave?.requestId||null,active?.blocked||null,active?.holdForManual||false])}
+ function context(key=null,held=null){return {key:key||principal+':'+crypto.randomUUID(),principal,held,lockTask:null,chain:Promise.resolve(),persisted:null,modified:false,blocked:null,closing:false,storageFailed:false,holdForManual:false}}
+ function ensureLock(c){
+  if(c.held)return Promise.resolve(c.held);
+  if(!c.lockTask)c.lockTask=lock(c.key).then(l=>{c.held=l;c.lockTask=null;if(!l)throw Error('Rascunho aberto em outra aba');return l},e=>{c.lockTask=null;throw e});
+  return c.lockTask;
+ }
+ function snapshot(c){
+  if(!p||!c||!c.principal)return null;
+  return {key:c.key,principal:c.principal,projectId:projectId||null,version:Number(version)||0,stamp:editNo,data:clone(p),operation:pendingSave?clone(pendingSave):null,blocked:c.blocked,modified:c.modified,holdForManual:c.holdForManual,updatedAt:Date.now()};
+ }
+ function enqueue(c,work){const task=c.chain.catch(()=>{}).then(work);c.chain=task;return task}
+ function flush(){
+  const c=active;if(!c||!principal||!p||!(dirty||pendingSave)||!c.modified&&!pendingSave)return Promise.resolve(true);
+  clearTimeout(localTimer);localTimer=null;
+  const record=snapshot(c),signature=sig();
+  if(c.persisted===signature)return Promise.resolve(true);
+  return enqueue(c,async()=>{
+   try{const held=await ensureLock(c);if(!await held.renew())throw Error('Rascunho aberto em outra aba');await put(record);c.persisted=signature;c.storageFailed=false;
+    if(active===c&&principal===c.principal){message('Rascunho protegido neste navegador'+(c.blocked?' · Drive requer atenção':''));refreshList().catch(()=>{})}
+    return true;
+   }catch(e){c.storageFailed=true;if(active===c)message('Rascunho não protegido neste navegador. Salve no Drive ou exporte.',true);return false}
+  });
+ }
+ function durable(){return !p||!dirty&&!pendingSave||!active?.modified&&!pendingSave||active?.persisted===sig()}
+ function scheduleLocal(){clearTimeout(localTimer);localTimer=setTimeout(()=>{localTimer=null;flush()},LOCAL_DELAY)}
+ function scheduleDrive(delay=DRIVE_DELAY){
+  if(driveTimer||!principal||!active||!active.modified||active.blocked||active.holdForManual||!dirty&&!pendingSave)return;
+  driveTimer=setTimeout(async()=>{driveTimer=null;const c=active;if(!c||c.blocked||!principal)return;if(busy||navigator.onLine===false){scheduleDrive(DRIVE_DELAY);return}await saveToDrive(true);if(active===c&&(dirty||pendingSave)&&!c.blocked)scheduleDrive(DRIVE_DELAY)},delay);
+ }
+ function changed(){
+  if(!principal||!active)return;
+  active.modified=true;if(['INVALID_INPUT','LIMIT'].includes(active.blocked))active.blocked=null;scheduleLocal();scheduleDrive();message('Protegendo rascunho…');
+ }
+ function allowLeave(){
+  if(busy)return false;
+  if(durable())return true;
+  if(active?.storageFailed){
+   return confirm('Não foi possível proteger o rascunho neste navegador. Alterações não confirmadas no Drive poderão ser perdidas. Deseja sair mesmo assim?');
+  }
+  message('Protegendo rascunho. Tente novamente em instantes…');
+  flush();return false;
+ }
+ function detach(){
+  const old=active;if(!old){clearTimers();return Promise.resolve(true)}
+  const saved=flush();active=null;clearTimers();old.closing=true;
+  return saved.finally(()=>old.chain.catch(()=>{}).then(()=>old.held?.release()));
+ }
+ function beforeOpen(){detach()}
+ function afterOpen(isDirty){
+  if(!principal)return;
+  if(recovery){const r=recovery;recovery=null;active=context(r.record.key,r.held);active.modified=true;active.blocked=r.blocked||r.record.blocked||null;active.holdForManual=r.record.holdForManual===true;
+   if(r.record.operation){pendingSave=clone(r.record.operation);pendingSave.stamp=r.record.operation.stamp===r.record.stamp?editNo:editNo-1}
+   dirty=true;message(active.blocked?'Rascunho recuperado · revisão no Drive mudou. Abra como cópia.':active.holdForManual?'Backup importado · salve manualmente para confirmar no Drive.':'Rascunho recuperado neste navegador');flush();scheduleDrive();return;
+  }
+  active=context();if(isDirty)message('Novo rascunho. A proteção começa ao editar.');else message('');
+ }
+ function blocked(){return active?.blocked||null}
+ function identity(){return active}
+ function beginSave(op,manual=true){if(!active||active.holdForManual&&!manual)return Promise.resolve(false);if(manual)active.holdForManual=false;active.modified=true;return flush()}
+ async function confirmed(c){
+  if(active!==c)return;
+  if(dirty){await flush();scheduleDrive();return}
+  clearTimers();const savedStamp=editNo;
+  try{
+   await enqueue(c,()=>remove(c.key));c.persisted=null;
+   if(active!==c)return;
+   if(dirty||editNo!==savedStamp){c.modified=true;await flush();scheduleDrive();return}
+   c.modified=false;c.blocked=null;message('');await refreshList();
+  }catch(e){if(active===c)message('Salvo no Drive; não foi possível limpar o rascunho local antigo.',true)}
+ }
+ async function failed(c,code,unconfirmed){
+  if(active!==c)return;
+  if(['CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND'].includes(code))c.blocked=code;
+  else if(code==='INVALID_INPUT'||code==='LIMIT')c.blocked=code;
+  else if(unconfirmed)c.blocked=null;
+  if(c.blocked){clearTimeout(driveTimer);driveTimer=null}
+  const ok=await flush();if(active===c&&ok)message(c.blocked?'Rascunho protegido; Drive requer atenção ('+c.blocked+').':unconfirmed?'Gravação não confirmada; rascunho protegido.':'Rascunho protegido; tente salvar novamente.',!!c.blocked);
+ }
+ function canSaveManual(){const code=blocked();return !code||!['CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND'].includes(code)}
+ function resetManualBlock(){if(active&&['INVALID_INPUT','LIMIT'].includes(active.blocked))active.blocked=null}
+ function stale(record){
+  if(['CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND'].includes(record.blocked))return true;
+  if(record.operation)return false; // replay the original request ID before judging a lost response
+  if(!record.projectId)return false;
+  const item=savedList.find(x=>x.id===record.projectId);
+  return !item||item.archived===true||item.status==='ARCHIVED'||Number(item.version)!==Number(record.version);
+ }
+ async function recoverRecord(record,copy=false){
+  if(!principal||record.principal!==principal||busy||!allowLeave())return;
+  const epoch=generation;if(copy&&!confirm('Abrir uma cópia independente deste rascunho? O original será preservado.'))return;
+  if(copy){const latest=await get(record.key);if(generation!==epoch||!latest||latest.principal!==principal)return;openProject(normalize(latest.data),null,0,true);if(latest.holdForManual===true)active.holdForManual=true;changed();status('Cópia recuperada; ainda não salva no Drive');return;}
+  if(active?.key===record.key){message('Este rascunho já está aberto.');return}
+  const held=await lock(record.key).catch(()=>null);
+  if(!held){message('Este rascunho está aberto em outra aba. Feche-a e tente novamente.',true);return}
+  try{
+   const latest=await get(record.key);
+   if(generation!==epoch||!latest||latest.principal!==principal||!allowLeave())return;
+   recovery={record:latest,held,blocked:stale(latest)?'CONFLICT':null};
+   openProject(normalize(latest.data),latest.projectId||null,latest.version||0,true);
+   if(active?.held===held)return;
+  }catch(e){recovery=null;message('Não foi possível abrir o rascunho.',true)}
+  finally{if(active?.held!==held)held.release()}
+ }
+ async function discard(record){
+  if(!principal||record.principal!==principal||busy||record.key===active?.key||!confirm('Excluir este rascunho deste navegador? Não altera o Drive.'))return;
+  const epoch=generation,held=await lock(record.key).catch(()=>null);
+  if(!held){message('Rascunho em outra aba; não foi excluído.',true);return}
+  try{if(epoch===generation&&record.principal===principal){await remove(record.key);await refreshList()}}finally{held.release()}
+ }
+ async function refreshList(){
+  const who=principal,epoch=generation,box=$('draft-list');if(!box)return;let rows;
+  try{rows=await list(who)}catch(e){if(generation===epoch&&who===principal)message('Armazenamento local indisponível.',true);return}
+  if(epoch!==generation||who!==principal)return;
+  box.replaceChildren();$('draft-section').hidden=!who||!rows.length;
+  for(const row of rows){
+   const card=element('div',undefined,'draft-card'),title=element('strong',row.data.title||'Sem título');
+   const meta=element('small',(stale(row)?'Revisão do Drive diferente · ':'')+new Date(row.updatedAt).toLocaleString('pt-BR'));
+   card.append(title,meta);
+   const actions=element('div',undefined,'draft-actions');
+   if(!stale(row))actions.append(button(row.key===active?.key?'Aberto':'Recuperar',()=>recoverRecord(row)));else actions.append(button('Recuperar local',()=>recoverRecord(row)));
+   actions.append(button('Abrir como cópia',()=>recoverRecord(row,true)));
+   if(row.key!==active?.key)actions.append(button('Excluir rascunho',()=>discard(row)));
+   card.append(actions);box.append(card);
+  }
+  return rows;
+ }
+ async function start(user){
+  generation++;const epoch=generation;
+  const key=await principalKey(user);if(epoch!==generation)return [];principal=key;
+  if(!heartbeat)heartbeat=setInterval(()=>{const c=active;if(c?.held)c.held.renew().then(ok=>{if(!ok&&active===c){c.blocked='LOCAL_LOCK';message('Rascunho em outra aba.',true)}}).catch(()=>{})},10000);
+  let rows=[];try{rows=await refreshList()||[]}catch(_){}
+  if(rows.length&&epoch===generation)setTimeout(()=>{if(epoch===generation&&principal&&!active&&document.body.dataset.certificateMode!=='on'&&!document.querySelector('dialog[open]'))$('projects-dialog').showModal()},100);
+  return rows;
+ }
+ function closeWorkspace(){
+  const flushed=detach();
+  if(p)resetDay();$('day-choices').replaceChildren();$('day-celebration').replaceChildren();
+  p=null;projectId=null;version=0;selected=-1;dirty=false;editNo++;requestId=null;pendingSave=null;
+  $('editor').hidden=true;$('preview-pane').hidden=true;$('preview').replaceChildren();$('block-list').replaceChildren();
+  for(const k of FIELDS){const el=$(k);if(el.type==='checkbox')el.checked=false;else el.value=''}
+  renderFontLabels();renderList();setBusy(false);return flushed;
+ }
+ function clearSession(){
+  generation++;const flushed=closeWorkspace();principal=null;recovery=null;savedList=[];$('account').textContent='';renderList();
+  $('draft-list').replaceChildren();$('draft-section').hidden=true;message('');return flushed;
+ }
+ async function hasDraft(id){try{return (await list()).some(x=>x.projectId===id)}catch(_){return true}}
+ async function clearProject(id,{discard:explicit=false}={}){
+  const c=active;if(!c||projectId!==id)return true;
+  if((dirty||pendingSave)&&!explicit)return false;
+  clearTimers();
+  try{await enqueue(c,()=>remove(c.key));c.persisted=null;c.modified=false;c.blocked=null;dirty=false;pendingSave=null;await refreshList();return true}catch(_){return false}
+ }
+ $('nav-projects').addEventListener('click',()=>{refreshList().catch(()=>{})});
+ window.addEventListener('online',()=>scheduleDrive(1000));
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
+ window.addEventListener('pagehide',()=>{flush()});
+  // Portable local-draft migration. Only available after verified login.
+ function backupPrincipal(){if(!principal)throw Error('Entre na conta para acessar rascunhos.');return principal}
+ async function exportDrafts(){
+  const who=backupPrincipal(),seq=generation;let records=[],partial=false;
+  const live=active&&p&&(dirty||pendingSave)&&active.modified?snapshot(active):null;
+  try{await flush();records=await list(who)}catch(_){partial=true}
+  if(live){records=records.filter(r=>r.key!==live.key);records.push(live)}
+  if(seq!==generation||who!==principal)throw Error('A sessão mudou.');
+  if(!records.length)throw Error('Nenhum rascunho local para exportar.');
+  return {records,partial};
+ }
+ function vetted(record,who){
+  if(!record||record.principal!==who||typeof record.key!=='string'||!record.key.startsWith(who+':')||!/^[0-9a-f]{64}:[0-9a-f-]{36}$/i.test(record.key)||!Number.isInteger(record.version)||record.version<0||!Number.isInteger(record.stamp)||record.stamp<0||record.projectId!==null&&!(typeof record.projectId==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(record.projectId)))throw Error('Registro de rascunho inválido.');
+  normalize(record.data); // validate without normalizing exact pending bytes.
+  let operation=null;
+  if(record.operation){
+   const op=record.operation;
+   if(op.id!==record.projectId||op.version!==record.version||!Number.isInteger(op.stamp)||op.stamp<0||op.stamp>record.stamp||typeof op.requestId!=='string'||!/^[0-9a-f-]{36}$/i.test(op.requestId))throw Error('Operação de gravação inválida.');
+   normalize(op.data);operation={id:op.id,version:op.version,stamp:op.stamp,requestId:op.requestId,data:clone(op.data)};
+  }
+  const blocked=['CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND','INVALID_INPUT','LIMIT','LOCAL_LOCK'].includes(record.blocked)?record.blocked:null;
+  const row={key:record.key,principal:who,projectId:record.projectId,version:record.version,stamp:record.stamp,data:clone(record.data),operation,blocked,modified:true,holdForManual:true,updatedAt:Number.isFinite(record.updatedAt)?record.updatedAt:Date.now()};
+  if(new TextEncoder().encode(JSON.stringify(row)).length>20*1024*1024)throw Error('Rascunho muito grande.');
+  return row;
+ }
+ function equalBackup(a,b){return !!a&&a.principal===b.principal&&a.projectId===b.projectId&&a.version===b.version&&JSON.stringify(a.data)===JSON.stringify(b.data)&&JSON.stringify(a.operation||null)===JSON.stringify(b.operation||null)}
+ async function importDrafts(records){
+  const who=backupPrincipal(),seq=generation;
+  if(!Array.isArray(records)||!records.length||records.length>200)throw Error('Backup de rascunhos inválido.');
+  const candidates=records.map(r=>vetted(r,who));let inserted=0,skipped=0;
+  const existing=await list(who);
+  for(const row of candidates){
+   if(seq!==generation||who!==principal)throw Error('A sessão mudou.');
+   if(existing.some(r=>equalBackup(r,row))){skipped++;continue}
+   // Never overwrite an existing draft (including another tab's active one).
+   if(await get(row.key))row.key=who+':'+crypto.randomUUID();
+   try{await transaction(STORE,'readwrite',s=>s.add(row))}
+   catch(e){
+    if((await get(row.key))){row.key=who+':'+crypto.randomUUID();await transaction(STORE,'readwrite',s=>s.add(row))}
+    else throw e
+   }
+   existing.push(row);inserted++;
+  }
+  if(seq!==generation||who!==principal)throw Error('A sessão mudou.');
+  await refreshList();return {inserted,skipped};
+ }
+
+return Object.freeze({start,changed,allowLeave,beforeOpen,afterOpen,flush,durable,identity,beginSave,confirmed,failed,canSaveManual,resetManualBlock,clearSession,clearProject,hasDraft,closeWorkspace,refreshList,backupPrincipal,exportDrafts,importDrafts});
+})();
+window.ScriptoriumAutosave=ScriptoriumAutosave;
+
+window.ScriptoriumLogin.start(async()=>{setBusy(true);try{const [b]=await Promise.all([rpc('getBootstrap'),document.fonts.load('23pt "Scriptorium Display"').catch(()=>[])]);$('account').textContent=b.user.name;window.ScriptoriumAdmin.setup(b.user);window.ScriptoriumSongs.setup(b.user,{
+ positions:()=>!p||busy||pendingSave||p.blocks.length>=300?[]:[{index:0,label:'No início do livreto',selected:false},...p.blocks.map((block,i)=>({index:i+1,label:'Após '+(i+1)+' · '+(block.title||LABELS[block.kind]),selected:selected===i||selected<0&&i===p.blocks.length-1}))],
+ insert:(song,at)=>{if(!p||busy||pendingSave||!Number.isInteger(at)||at<0||at>p.blocks.length||p.blocks.length>=300)return false;
+ const block={kind:'song',title:song.title,author:song.author,text:song.text,source:song.source,option:song.slot,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};p.blocks.splice(at,0,block);selected=at;markDirty();renderBlocks();window.ScriptoriumEditorTabs?.show('conteudo');preview(false);status('Canto inserido. Confira o texto antes de concluir.');return true}
+ });savedList=b.projects||[];renderList();const recovered=await ScriptoriumAutosave.start(b.user);status('Conectado ao seu Drive');if(!p&&!savedList.length&&!recovered.length)openProject(template('primeira'))}finally{setBusy(false)}},allowLeave,()=>ScriptoriumAutosave.clearSession());

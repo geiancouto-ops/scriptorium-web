@@ -41,7 +41,7 @@
   state(true);msg('Validando código…');
   try{
    const result=await raw('verifyCode',[email,challenge,value]);token=result.token;el('otp-code').value='';challenge=null;el('otp-code').required=false;
-   await enter();viewApp();msg('');
+   msg('Código validado. Carregando seu estúdio…');await enter();viewApp();msg('');
   }catch(e){if(token){token=null;await clearDraft();resetCode();viewLogin()}msg(e.message,true)}finally{state(false)}
  }
  function resetCode(){

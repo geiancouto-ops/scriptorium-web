@@ -1,0 +1,412 @@
+
+(function(){
+'use strict';
+const themes={azul:['#28427a','#a5b3cb'],vinho:['#702b3c','#c6a1a9'],verde:['#365a48','#a8b9aa'],dourado:['#786132','#cfbe96']};
+const node=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+const txt=(v)=>typeof v==='string'?v.trim():'';
+const safeImg=(url)=>typeof url==='string'&&url.length<=8000000&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url);
+const image=(url,cls,alt)=>{if(!safeImg(url))return null;let e=node('img',cls);e.src=url;e.alt=alt||'';return e};
+const formatDate=(d)=>/^\d{4}-\d\d-\d\d$/.test(d||'')?d.split('-').reverse().join('/'):txt(d);
+// Formatting is a view concern only. Detect verse labels in readings before
+// pagination; preserve the original characters and reuse offsets after a split.
+function verseReference(ref){
+ const m=txt(ref).match(/\b\d+\s*[,:]\s*(\d+[ab]?(?:\s*[-–]\s*\d+[ab]?)?(?:\s*\.\s*\d+[ab]?(?:\s*[-–]\s*\d+[ab]?)?)*)\s*$/u);
+ if(!m)return new Set();
+ const values=new Set();
+ for(const part of m[1].split('.')){
+  const a=part.match(/^\s*(\d+)[ab]?(?:\s*[-–]\s*(\d+)[ab]?)?\s*$/u);if(!a)continue;
+  const first=+a[1],last=+(a[2]||a[1]);if(first<1||last>176||last<first)continue;
+  for(let v=first;v<=last;v++)values.add(v);
+ }
+ return values;
+}
+function verseMarks(text,ref){
+ const expected=verseReference(ref),candidates=[];
+ // Match a number at a word boundary, immediately before a word or a space.
+ // A suffix a/b is a verse subdivision only before space or uppercase text.
+ for(const m of text.matchAll(/(?<![\p{L}\p{N}])([1-9]\d{0,2})([ab](?=[ \t\u00a0]|\p{Lu}))?(?=([ \t\u00a0]*)(\p{L}))/gu)){
+  const n=+m[1],start=m.index,end=start+m[0].length;if(n>176)continue;
+  const before=text.slice(0,start),after=text.slice(end),word=after.trimStart().match(/^\p{L}+/u)?.[0]||'';
+  if(!word)continue;
+  // Ignore numerical expressions (dates, ranges, chapter references), known
+  // measures, months, ordinals and common abbreviations for biblical books.
+  if((/\d\s*[,/–-]\s*$/u.test(before)||/\d[.:]$/u.test(before))||/[$€£]\s*$/u.test(before))continue;
+  if(/^(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|km|kg|cm|mm|mg|ml|kwh|h|min|s|m|l)$/iu.test(word))continue;
+  if(/^(?:Jo|Cor|Sm|Rs|Pd|Tm|Ts|Cr|Mc|Lc|Mt|Pe|Re|João)\s+\d+\s*[,.:]/u.test(after.trimStart()))continue;
+  const spaced=m[3].length>0,lineStart=/(?:^|\n)[ \t\u00a0]*$/u.test(before),sentence=/[.!?;:»”][ \t\u00a0]*$/u.test(before);
+  const upper=/^\p{Lu}/u.test(word);
+  if(spaced&&!lineStart&&!sentence)continue;
+  if(spaced&&!upper&&!lineStart)continue;
+  candidates.push({start,end,n,spaced,upper,lineStart,expected:expected.has(n)});
+ }
+ const result=[];
+ for(let i=0;i<candidates.length;i++){
+  const v=candidates[i],prev=candidates[i-1],next=candidates[i+1];
+  const sequence=!!(prev&&v.n>prev.n&&v.n-prev.n<=5||next&&next.n>v.n&&next.n-v.n<=5);
+  // A compact uppercase marker is distinctive; separated labels are more
+  // ambiguous and need reference/sequence evidence. Lowercase separated text
+  // is accepted only at line start with both kinds of corroboration.
+  const confident=v.spaced?(v.upper?(v.expected||sequence):(v.lineStart&&v.expected&&sequence)):(v.upper||v.expected||sequence);
+  if(confident){
+   const firstWord=text.slice(v.end).match(/^[ \t\u00a0]*[^\s]{1,80}/u);
+   result.push({start:v.start,end:v.end,keepUntil:v.end+(firstWord?firstWord[0].length:0)});
+  }
+ }
+ return result;
+}
+function refrainMarks(text,b){
+ const ranges=[],explicit=txt(b.refrain);
+ // Mark only exact existing text, never insert a separate refrain field.
+ if(explicit){
+  let at=0;
+  while((at=text.indexOf(explicit,at))>=0){
+   const end=at+explicit.length;
+   if((at===0||/\s/u.test(text[at-1]))&&(end===text.length||/\s/u.test(text[end])))ranges.push({start:at,end});
+   at=end;
+  }
+ }
+ // For songs, each separately supplied line also marks every occurrence
+ // of that complete lyric line. Keep the legacy exact multiline match above.
+ if(b.kind==='song'&&explicit){
+  const normalize=line=>line.trim().replace(/\s+/gu,' ');
+  const selected=new Set(explicit.split(/\r?\n/u).map(normalize).filter(Boolean));
+  for(const m of text.matchAll(/[^\r\n]+/gu)){
+   if(selected.has(normalize(m[0])))ranges.push({start:m.index,end:m.index+m[0].length});
+  }
+ }
+ // Explicit liturgical response/refrain indicators. A lone label carries
+ // the following line (or short stanza separated by a blank line).
+ const lines=text.matchAll(/[^\r\n]+/gu);
+ for(const m of lines){
+  const line=m[0],start=m.index,end=start+line.length;
+  const marker=/^\s*(?:refr[aã]o(?:\s*[:.\-–]|(?=\s*$))|R\s*[:.]|℟\s*[:.]?)\s*/iu.exec(line);
+  const repeatedAlleluia=/^\s*(?:aleluia[!,.;\s-]*){2,}\s*$/iu.test(line);
+  if(marker||repeatedAlleluia){
+   let stop=end;
+   if(marker){
+    const tail=text.slice(end);
+    // A labeled refrain stanza ends at the next blank line; when that
+    // division is absent, avoid accidentally bolding unmarked verses.
+    const stanza=tail.match(/^\r?\n(?![ \t]*\r?\n)((?:(?!\r?\n[ \t]*\r?\n)[\s\S])+?)(?=\r?\n[ \t]*\r?\n)/u);
+    if(stanza&&stanza[1].trim())stop=end+stanza[0].length;
+    else if(!line.slice(marker[0].length).trim()){
+     const following=tail.match(/^\r?\n[ \t]*(?:[^\r\n]+)?/u);
+     if(following)stop=end+following[0].length;
+    }
+   }
+   ranges.push({start,end:stop});
+  }
+ }
+ ranges.sort((a,b)=>a.start-b.start);
+ const merged=[];for(const r of ranges){const last=merged[merged.length-1];if(last&&r.start<=last.end)last.end=Math.max(last.end,r.end);else merged.push({...r})}
+ return merged;
+}
+// The liturgical formulas are editorial additions, never stored in the
+// reading. Prefer explicit reading roles and recognized biblical references.
+function readingRole(b){
+ const fold=v=>txt(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const title=fold(b.title),ref=fold(b.ref).replace(/^[(\[]\s*/,'');
+ if(/\b(?:salmo|aclamacao|aleluia|canto|hino|poema|rubrica)\b/u.test(title))return null;
+ const gospels={mt:'Mateus',mateus:'Mateus',mc:'Marcos',marcos:'Marcos',lc:'Lucas',lucas:'Lucas',jo:'João',joao:'João'};
+ const job=/^[\s([]*Jó\.?\s*\d/iu.test(txt(b.ref));
+ const g=job?null:ref.match(/^(mt|mateus|mc|marcos|lc|lucas|jo|joao)\.?\s*\d/u);
+ const other=/^(?:[123]\s*)?(?:gn|genesis|ex|exodo|lv|levitico|nm|numeros|dt|deuteronomio|js|josue|jz|juizes|rt|rute|sm|samuel|rs|reis|cr|cronicas|esd|esdras|ne|neemias|tb|tobias|jd|judite|est|ester|mc|macabeus|jo|job|pr|proverbios|ecl|eclesiastes|ct|cantico|sb|sabedoria|eclo|siracida|is|isaias|jr|jeremias|lm|lamentacoes|br|baruc|ez|ezequiel|dn|daniel|os|oseias|jl|joel|am|amos|ab|abdias|jn|jonas|mq|miqueias|na|naum|hab|habacuc|sf|sofonias|ag|ageu|zc|zacarias|ml|malaquias|at|atos|rm|romanos|cor|corintios|gl|galatas|ef|efesios|fl|filipenses|cl|colossenses|ts|tessalonicenses|tm|timoteo|tt|tito|fm|filemon|hb|hebreus|tg|tiago|pd|pe|pedro|jd|judas|ap|apocalipse)\.?\s*\d/u.test(ref);
+ const gospelTitle=/\bevangelho\b/u.test(title);
+ const ordinal=/^(?:primeira|segunda|terceira|quarta|quinta|sexta|setima|oitava|nona|[1-9]\s*[ªaºo.]?)\s*leitura\b/u.test(title);
+ const generic=/^leitura(?:\s|$)/u.test(title);
+ if(gospelTitle&&other&&!g)return null; // conflicting reference: do not guess
+ if(ordinal&&g)return null;
+ if(g&&(gospelTitle||generic||!title))return {kind:'gospel',author:gospels[g[1]]};
+ if(gospelTitle){
+  const a=fold(b.author).replace(/^(?:sao|santo|evangelista)\s+/,'');const name=gospels[a];
+  return {kind:'gospel',author:name||''};
+ }
+ if(ordinal||generic&&other)return {kind:'reading'};
+ return null;
+}
+function terminalPhrase(value,pattern){
+ const match=pattern.exec(value);if(!match)return null;
+ const before=value.slice(0,match.index);
+ // A formula/response is a separate line or follows a closed sentence, not
+ // the matching words inside an ordinary sentence of the scriptural text.
+ if(before&&!/[\r\n][ \t]*$/u.test(before)&&!/[.!?][ \t]+$/u.test(before)&&!/(?:Palavra do Senhor|Palavra da Salva[çc][aã]o)[ \t]+$/iu.test(before))return null;
+ return {start:match.index,end:match.index+match[0].length};
+}
+const responsePattern=/(?<![\p{L}\p{N}])(?:[—–-]\s*)?(?:R\s*[.:]{1,2}\s*|℟\s*[:.]?\s*)?(?:Gra[çc]as\s+a\s+Deus|Gl[óo]ria\s+a\s+v[óo]s\s*,?\s*Senhor)[.!?]?\s*$/iu;
+const formulaPattern=/(?<![\p{L}\p{N}])(?:[—–-]\s*)?Palavra\s+(?:do\s+Senhor|da\s+Salva[çc][aã]o)[.!?]?\s*$/iu;
+const proclamationHead=/^(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho(?:\s+de\s+Jesus\s+Cristo)?\s+segundo\s+/iu;
+function proclamationCross(value){
+ const existing=proclamationHead.exec(value);if(!existing)return value;
+ const at=existing[0].length;
+ return /^[✠†✝✟+]/u.test(value.slice(at))||/^[✠†✝✟+]/u.test(value)?value:value.slice(0,at)+'✠ '+value.slice(at);
+}
+function formattedReading(value,b){
+ const role=readingRole(b);if(!role)return {value,responses:[]};
+ const gospel=role.kind==='gospel',formula=gospel?'Palavra da Salvação.':'Palavra do Senhor.',response=gospel?'Glória a Vós, Senhor.':'Graças a Deus.';
+ if(gospel&&role.author){
+  if(proclamationHead.test(value))value=proclamationCross(value);
+  else if(!proclamationHead.test(txt(b.title))&&!/^\s*(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho\b/iu.test(value)){
+   value='Proclamação do Evangelho de Jesus Cristo segundo ✠ '+role.author+'.\n\n'+value;
+  }
+ }
+ let r=terminalPhrase(value,responsePattern);
+ let f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+ // Keep source formulas even if they conflict with the inferred type. Never
+ // insert a second, contradictory formula or invent a missing evangelist.
+ if(!f){
+  if(r)value=value.slice(0,r.start)+formula+'\n'+value.slice(r.start);
+  else value+='\n\n'+formula;
+ }
+ if(!r){
+  const actual=f?value.slice(f.start,f.end):formula;
+  value+='\n'+(/Palavra\s+da\s+Salva/iu.test(actual)?'Glória a Vós, Senhor.':'Graças a Deus.');
+ }
+ r=terminalPhrase(value,responsePattern);
+ f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+ return {value,responses:r?[r]:[],tail:f&&r?{start:f.start,end:r.end}:null};
+}
+function pieces(project){
+ const result=[];let number=0;
+ const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[],protectedRanges=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains,protectedRanges})};
+ for(const b of project.blocks||[]){
+  if(!b||typeof b!=='object')continue;
+  if(b.kind==='section'){add('section',b.title,true);continue}
+  if(b.option)add('option',b.option,true);
+  if(b.title)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
+  if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
+  let value=txt(b.text);
+  if(!value){add('pending','[Texto a inserir e conferir]');continue}
+  if(b.kind==='dialogue'){
+   for(let s of value.split(/\r?\n/)){let match=s.match(/^([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- ]{1,24}:)\s*(.*)$/iu);if(match)add('dialogue',match[2],false,match[1]+' ');else add('dialogue',s)}
+  }else if(b.kind==='reading'||b.kind==='song'){
+   const formatted=project.kind!=='poesia'&&b.kind==='reading'?formattedReading(value,b):{value,responses:[]};
+   value=formatted.value;
+   const ranges=[...refrainMarks(value,b),...formatted.responses].sort((a,b)=>a.start-b.start),refrains=[];
+   for(const range of ranges){const previous=refrains[refrains.length-1];if(previous&&range.start<=previous.end)previous.end=Math.max(previous.end,range.end);else refrains.push({...range})}
+   const marks=b.kind==='reading'?verseMarks(value,b.ref).filter(v=>!refrains.some(r=>v.start<r.end&&v.end>r.start)):[];
+   const paragraphs=value.split(/\r?\n\s*\r?\n/);let cursor=0;
+   for(const raw of paragraphs){
+    const part=txt(raw),at=value.indexOf(raw,cursor);cursor=at+raw.length;if(!part)continue;
+    const offset=at+raw.indexOf(part),end=offset+part.length;
+    const spans=marks.filter(v=>v.start>=offset&&v.end<=end).map(v=>({start:v.start-offset,end:v.end-offset,keepUntil:Math.min(end,v.keepUntil)-offset}));
+    const bold=refrains.filter(r=>r.start<end&&r.end>offset).map(r=>({start:Math.max(offset,r.start)-offset,end:Math.min(end,r.end)-offset}));
+    const tail=formatted.tail;
+    const protectedRanges=tail&&tail.start>=offset&&tail.end<=end?[{start:tail.start-offset,keepUntil:tail.end-offset}]:[];
+    add(b.kind,part,false,'',0,spans,bold,protectedRanges);
+   }
+  }else if(b.kind==='poem'){
+   for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind,s)
+  }else{
+   for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind==='rubric'?'rubric':'body',s)
+  }
+ }
+ return result
+}
+function makePiece(p,text,continuation=false,offset=0){
+ const el=node('div','se-piece se-'+p.type+(continuation?' se-continuation':''));
+ if(!continuation&&p.num)el.appendChild(node('span','se-number',String(p.num)));
+ if(!continuation&&p.prefix)el.appendChild(node('strong','',p.prefix));
+ const ranges=[...(p.verses||[]).map(v=>({...v,tag:'sup',cls:'se-verse'})),...(p.refrains||[]).map(v=>({...v,tag:'strong',cls:'se-refrain'}))].sort((a,b)=>a.start-b.start);
+ let cursor=0;
+ for(const v of ranges){
+  let start=v.start-offset,end=v.end-offset;if(end<=0||start>=text.length)continue;
+  if(v.tag==='sup'&&(start<0||end>text.length))continue;
+  start=Math.max(cursor,start);end=Math.min(end,text.length);if(end<=start)continue;
+  el.appendChild(document.createTextNode(text.slice(cursor,start)));
+  el.appendChild(node(v.tag,v.cls,text.slice(start,end)));cursor=end;
+ }
+ el.appendChild(document.createTextNode(text.slice(cursor)));
+ return el
+}
+// Use the selected celebration for the same calendar date, never stale liturgy.
+function liturgicalDateLine(project){
+ const date=txt(project.date);
+ if(!date)return '';
+ if(project.kind==='poesia')return formatDate(date);
+ const parsed=/^\d{4}-\d\d-\d\d$/.test(date)?new Date(date+'T12:00:00Z'):null;
+ if(!parsed||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)return formatDate(date);
+ const names=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+ const weekday=names[parsed.getUTCDay()];
+ let line=weekday+', '+new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(parsed);
+ const c=project.celebration;
+ if(project.readingMode==='manual'||project.liturgyDate!==date||!c)return line;
+ let title=txt(c.title);
+ const prefix=/^(?:(?:segunda|terça|quarta|quinta|sexta)(?:[- ]feira)?|[2-6][ªº]\s*[- ]?\s*feira|sábado|domingo)\s*(?:[,–—:|]\s*|(?=do\s+Tempo\b))?/iu;
+ // Only remove a redundant weekday before a liturgical descriptor; preserve
+ // complete Sunday solemnity names (e.g. 2º Domingo do Tempo Comum).
+ const matched=title.match(prefix);
+ if(matched&&matched[0].trim()&&/^(?:do\s+Tempo\b|Tempo\b|depois\b|após\b)/iu.test(title.slice(matched[0].length).trim())){
+  title=title.slice(matched[0].length).trim().replace(/^do\s+/iu,'');
+  title=title.charAt(0).toLocaleUpperCase('pt-BR')+title.slice(1);
+ }
+ if(/^Tempo do Natal (?:depois|após) da Epifania(?: do Senhor)?$/iu.test(title))title='Tempo do Natal';
+ if(title&&title.toLocaleLowerCase('pt-BR')!==weekday.toLocaleLowerCase('pt-BR'))line+=' | '+title;
+ const colors={'branco':'branca','branca':'branca','verde':'verde','vermelho':'vermelha','vermelha':'vermelha','roxo':'roxa','roxa':'roxa','rosa':'rosa','preto':'preta','preta':'preta','dourado':'dourada','dourada':'dourada'};
+ const color=colors[txt(c.color).toLocaleLowerCase('pt-BR')];
+ if(color)line+=(line.includes(' | ')?' • ':' | • ')+'Cor Litúrgica '+color.charAt(0).toUpperCase()+color.slice(1);
+ return line;
+}
+function intro(project,title){
+ const wrap=node('div','se-piece se-intro');
+ const crest=image(project.crest||project.brasao,'se-intro-crest','Brasão');if(crest)wrap.append(crest);
+ wrap.append(node('h1','',title));
+ const parish=txt(project.parish),dateLine=liturgicalDateLine(project);
+ if(parish||dateLine){
+  const meta=node('div','se-intro-meta');if(parish)meta.append(node('div','',parish));
+  if(dateLine){
+   const dateRow=node('div'),sep=dateLine.indexOf(' | ');
+   if(sep<0)dateRow.textContent=dateLine;
+   else{
+    dateRow.append(document.createTextNode(dateLine.slice(0,sep)+' | '));
+    const lit=node('strong'),rest=dateLine.slice(sep+3),match=rest.match(/^(.*?)(?:\s*)• Cor Litúrgica (Branca|Verde|Vermelha|Roxa|Rosa|Preta|Dourada)$/u);
+    if(!match)lit.textContent=rest;
+    else{
+     if(match[1])lit.append(document.createTextNode(match[1].trim()+' '));
+     const color=node('span','se-liturgical-color'),dot=node('span','se-liturgical-dot','•');
+     dot.style.setProperty('--liturgical-color',{'Branca':'#fff','Verde':'#347347','Vermelha':'#b52c37','Roxa':'#70458f','Rosa':'#d5849c','Preta':'#171717','Dourada':'#c6a04b'}[match[2]]);
+     dot.setAttribute('aria-hidden','true');color.append(dot,document.createTextNode(' Cor Litúrgica '+match[2]));lit.append(color);
+    }dateRow.append(lit);
+   }meta.append(dateRow);
+  }wrap.append(meta);
+ }
+ const art=image(project.art||project.coverImage,'se-intro-art','Arte da celebração');if(art)wrap.append(art);
+ const rule=node('div','se-intro-rule');rule.setAttribute('aria-hidden','true');rule.append(node('i'));wrap.append(rule);
+ return wrap
+}
+const customFontCache=new Map();let customFontSeq=0;
+function validFont(font){
+ if(!font||typeof font.name!=='string'||!font.name.trim()||font.name.length>120||typeof font.data!=='string'||font.data.length>1600100)return false;
+ const m=/^data:font\/(ttf|otf);base64,([A-Za-z0-9+/]+={0,2})$/.exec(font.data);if(!m||m[2].length%4)return false;
+ try{const head=atob(m[2].slice(0,16));if(head.length<12)return false;let sig=Array.from(head.slice(0,4)).map(c=>c.charCodeAt(0)).join(',');return m[1]==='otf'?sig==='79,84,84,79':sig==='0,1,0,0'||sig==='116,114,117,101'}catch(_){return false}
+}
+async function loadCustom(font){
+ if(!validFont(font))throw Error('Fonte inválida. Use TTF/OTF de até 1,2 MB.');
+ if(customFontCache.has(font.data))return customFontCache.get(font.data).name;
+ const name='ScriptoriumCustom'+(++customFontSeq);
+ const face=new FontFace(name,'url('+font.data+')');
+ try{await face.load();document.fonts.add(face)}catch(_){throw Error('Não foi possível abrir a fonte '+font.name+'. Confira o arquivo.')}
+ customFontCache.set(font.data,{name,face});
+ while(customFontCache.size>8){const k=customFontCache.keys().next().value;document.fonts.delete(customFontCache.get(k).face);customFontCache.delete(k)}
+ return name;
+}
+async function prepareFonts(project){const result={};for(const k of ['fontTitle','fontBody'])if(project[k])result[k]=await loadCustom(project[k]);return result}
+function render(project,target,options={}){
+ target=typeof target==='string'?document.querySelector(target):target;
+ if(!target||!target.isConnected)throw new Error('Conecte a prévia ao documento antes de renderizar.');
+ if(!project||!Array.isArray(project.blocks))throw new Error('Projeto editorial inválido.');
+ const custom={};for(const k of ['fontTitle','fontBody'])if(project[k]){if(!validFont(project[k])||!customFontCache.has(project[k].data))throw Error('Carregue as fontes personalizadas antes de diagramar.');custom[k]=customFontCache.get(project[k].data).name;}
+ const format=options.format||project.format||'a5';
+ if(!['a5','a4','folheto'].includes(format))throw new Error('Formato de impressão inválido.');
+ const columns=Number(options.columns||project.columns||(format==='folheto'?3:1));
+ if(format==='a5'&&columns!==1||format==='folheto'&&columns!==3||format==='a4'&&![1,2].includes(columns))throw new Error('Quantidade de colunas incompatível com o papel.');
+ const imposed=options.impose===true;
+ if(imposed&&format==='a4')throw new Error('A imposição é destinada ao livreto A5 ou folheto A3 com páginas A4.');
+ const final=options.final===true;
+ const editorialStyle=options.editorialStyle||project.editorialStyle||'classico';
+ if(!['classico','mariano','folheto'].includes(editorialStyle))throw new Error('Estilo editorial inválido.');
+ if(final&&(!txt(project.title)||!project.reviewed||(project.kind!=='poesia'&&(!project.readingsApproved||!txt(project.parish)||!txt(project.date)))||project.blocks.some((b,i)=>b.kind==='section'?(i+1===project.blocks.length||project.blocks[i+1].kind==='section'):(!txt(b.text)||b.state!=='ready'||(b.fromDaily&&b.sourceDate!==project.date)))))throw new Error('Há textos ou dados pendentes de revisão.');
+ const size=Number(project.fontSize||11), fs=Number.isFinite(size)?Math.max(10,Math.min(13,size)):11;
+ const title=txt(project.title)||'Sem título';
+ const theme=themes[project.theme]||themes.azul;
+ const warnings=[];let pageCount=0,currentCol,indexCol=0,sheet;
+ document.querySelectorAll('.se-print-selected').forEach(el=>el.classList.remove('se-print-selected'));
+ const output=node('div','se-output se-print-selected');
+ target.replaceChildren(output);
+ const pageRule=document.createElement('style');
+ pageRule.textContent='@page {size:'+(imposed?(format==='folheto'?'A3 landscape':'A4 landscape'):({a5:'A5 portrait',a4:'A4 portrait',folheto:'A4 portrait'}[format]))+'; margin:0;}';
+ output.append(pageRule);
+ function newPage(){
+  if(++pageCount>500)throw new Error('O projeto excede 500 páginas; divida-o para imprimir.');
+  sheet=node('section','se-sheet se-'+format+' '+({classico:'se-classico',mariano:'se-mariano',folheto:'se-ed-folheto'}[editorialStyle]));
+  sheet.setAttribute('aria-label','Página '+pageCount);sheet.dataset.page=String(pageCount);
+  sheet.style.setProperty('--accent',theme[0]);sheet.style.setProperty('--rule',theme[1]);
+  sheet.style.setProperty('--body',fs+'pt');if(custom.fontTitle){sheet.classList.add('se-custom-title');sheet.style.setProperty('--se-title-font',custom.fontTitle)}if(custom.fontBody){sheet.classList.add('se-custom-body');sheet.style.setProperty('--se-body-font',custom.fontBody)}sheet.style.setProperty('--cols',columns);
+  const bg=image(project.watermark,'se-watermark','');if(bg)sheet.append(bg);
+  const header=node('header','se-running');header.append(node('span','se-running-title',txt(project.parish)||title));
+  if(!final)header.append(node('span','se-draft','Rascunho · conferir textos'));
+  const main=node('div','se-main');
+  for(let i=0;i<columns;i++)main.append(node('div','se-column'));
+  const footer=node('footer','se-footer');footer.append(node('span','',String(pageCount).padStart(2,'0')));
+  sheet.append(header,main,footer);output.append(sheet);
+  currentCol=main.firstElementChild;indexCol=0;
+  if(currentCol.clientHeight<20)throw new Error('A prévia precisa estar visível para medir as páginas.');
+ }
+ function advance(){if(++indexCol<columns)currentCol=currentCol.nextElementSibling;else newPage()}
+ function fits(){return currentCol.scrollHeight<=currentCol.clientHeight+1}
+ function tryAdd(el){currentCol.append(el);if(fits())return true;el.remove();return false}
+ function testElements(elements){for(let el of elements)currentCol.append(el);const pass=fits();for(let el of elements)el.remove();return pass}
+ const data=pieces(project);
+ newPage();
+ const heading=intro(project,title);
+ if(format!=='a5'&&columns>1){sheet.classList.add('se-wide-intro');sheet.insertBefore(heading,sheet.querySelector('.se-main'));const art=heading.querySelector('.se-intro-art');if(art&&format==='folheto'){const panel=node('div','se-column-art');panel.append(art);if(!tryAdd(panel))throw new Error('A ilustração não cabe na primeira coluna.')}if(currentCol.clientHeight<120)throw new Error('Cabeçalho demasiado alto. Reduza o título ou a arte.');}
+ else if(!tryAdd(heading))throw new Error('O cabeçalho excede o espaço da página.');
+ // Keeps section/title/reference sequences together with at least two lines
+ // of the next paragraph. Whole stanzas and paragraphs stay together if possible.
+ function bodySample(p){
+  let sample=makePiece(p,p.text);
+  currentCol.append(sample);
+  const style=getComputedStyle(sample), line=parseFloat(style.lineHeight);
+  sample.style.maxHeight=(line*2+parseFloat(style.paddingBottom||0))+'px';
+  sample.style.overflow='hidden';sample.remove();return sample;
+ }
+ function split(p){
+  let rest=p.text, continuation=false,offset=0;
+  while(rest||(!continuation&&p.prefix)){
+   const whole=makePiece(p,rest,continuation,offset);
+   if(tryAdd(whole))break;
+   // Prefer the next column for a whole short paragraph or stanza.
+   if(currentCol.childElementCount){
+    currentCol.append(whole);let height=whole.getBoundingClientRect().height;whole.remove();
+    if(height<=currentCol.clientHeight*.38&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option')){advance();continue}
+   }
+   const chars=Array.from(rest);let low=1,high=chars.length,best=0;
+   while(low<=high){let mid=(low+high)>>1, trial=makePiece(p,chars.slice(0,mid).join(''),continuation,offset);
+    if(testElements([trial])){best=mid;low=mid+1}else high=mid-1}
+   if(best===0){if(currentCol.childElementCount){advance();continue}throw new Error('Um bloco não cabe na página.')}
+   if(best<chars.length){for(let j=best;j>=Math.max(1,best-150);j--)if(/\s/u.test(chars[j-1])){best=j;break}}
+   // Avoid ending a page between a verse number and its opening word, or
+   // cutting the label itself. Work in UTF-16 offsets (DOM string indexes).
+   let cut=chars.slice(0,best).join('').length;
+   if(p.type==='reading'&&cut<rest.length){
+    for(const v of [...(p.verses||[]),...(p.protectedRanges||[])])if(v.start-offset<cut&&v.keepUntil-offset>cut&&v.start>=offset){cut=v.start-offset;}
+    if(cut===0){if(currentCol.childElementCount){advance();continue}throw Error('Versículo longo demais para esta coluna.')}
+   }
+   let fragment=makePiece(p,rest.slice(0,cut).trimEnd(),continuation,offset);
+   if(!tryAdd(fragment))throw new Error('Falha ao dividir um parágrafo.');
+   const remaining=rest.slice(cut);rest=remaining.trimStart();offset+=cut+remaining.length-rest.length;continuation=true;if(rest)advance();
+  }
+ }
+ for(let i=0;i<data.length;i++){
+   const p=data[i];
+   if(!p.keep){split(p);continue}
+   let j=i,chain=[];
+   while(j<data.length&&data[j].keep){chain.push(makePiece(data[j],data[j].text));j++}
+   const probe=chain.slice();if(j<data.length)probe.push(bodySample(data[j]));
+   if(!testElements(probe)&&currentCol.childElementCount)advance();
+   if(!testElements(probe))warnings.push('Um conjunto longo de títulos precisou ser dividido.');
+   for(;i<j;i++){if(!tryAdd(chain[i-(j-chain.length)]))split(data[i]);}
+   i--;
+ }
+ const result={pages:pageCount,format,columns,editorialStyle,warnings,imposed};
+ if(imposed){
+   const pages=Array.from(output.querySelectorAll('.se-sheet')),paddedPages=Math.ceil(pageCount/4)*4,order=[];
+   // Each folded sheet front is [last,first], back [second,penultimate].
+   // Existing logical pages keep their original dimensions, numbers and flow.
+   // A missing page is an actual white, unnumbered half sheet, never a duplicate.
+   function side(left,right){
+     const pair=[left,right].map(n=>n<=pageCount?n:0);order.push(pair);
+     const spread=node('section','se-side '+(format==='folheto'?'se-side-a3':'se-side-a4'));
+     spread.setAttribute('aria-label','Folha '+Math.ceil(order.length/2)+' · '+(order.length%2?'frente':'verso'));
+     for(const n of pair){
+       if(n)spread.append(pages[n-1]);
+       else{const blank=node('div','se-blank');blank.dataset.page='0';blank.setAttribute('aria-label','Página em branco');spread.append(blank);}
+     }
+     output.append(spread);
+   }
+   for(let i=0;i<paddedPages/4;i++){side(paddedPages-2*i,1+2*i);side(2+2*i,paddedPages-1-2*i)}
+   Object.assign(result,{sheets:paddedPages/4,sides:paddedPages/2,paddedPages,order});
+ }
+ return result;
+}
+window.ScriptoriumEditorial={render,pieces,prepareFonts};
+})();
