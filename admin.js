@@ -31,10 +31,13 @@
   e.preventDefault();if(busy||!active)return;const stamp=epoch;state(true);message(editing?'Salvando nome…':'Cadastrando usuário…');
   try{
    const name=$('admin-name').value.trim(),email=$('admin-email').value.trim();
-   if(editing)await window.ScriptoriumLogin.rpc('adminRenameUser',editing,name);
-   else await window.ScriptoriumLogin.rpc('adminCreateUser',{name,email});
+   const edit=!!editing,result=edit?await window.ScriptoriumLogin.rpc('adminRenameUser',editing,name):await window.ScriptoriumLogin.rpc('adminCreateUser',{name,email});
    if(stamp!==epoch||!active)return;
-   const edit=!!editing;await refresh();resetForm();message(edit?'Nome atualizado.':'Usuário cadastrado. Já pode entrar com o próprio e-mail e solicitar um código.');
+   if(result.user){users=users.filter(u=>u.id!==result.user.id).concat(result.user).sort((a,b)=>a.role==='admin'?-1:b.role==='admin'?1:a.name.localeCompare(b.name)||a.email.localeCompare(b.email));render()}else await refresh();
+   resetForm();
+   if(edit)message('Nome atualizado.');
+   else if(result.welcomeEmail==='sent')message('Usuário cadastrado. E-mail de boas-vindas enviado.');
+   else message('Usuário cadastrado e acesso habilitado. Não foi possível confirmar o envio das boas-vindas; ele já pode solicitar o código.',true);
   }catch(e){if(stamp===epoch)message(e.message,true)}finally{if(stamp===epoch)state(false)}
  }
  async function changeStatus(user){
