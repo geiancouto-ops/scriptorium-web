@@ -2,7 +2,7 @@
 (()=>{
  if(!window.CertificateProduction)return;
  const $=id=>document.getElementById(id);
- const status=(s,bad=false)=>{$('cert-sync').textContent=s;$('cert-sync').classList.toggle('cert-error',bad)};
+ const status=(s,bad=false)=>{$('cert-sync').textContent=s;$('cert-sync').classList.toggle('cert-error',bad);if(window.CertificatePageLayout)try{parent.ScriptoriumCertificates.updateStatus(window,s,bad)}catch(_){}};
  let id=null,version=0,dirty=false,busy=false,pending=null,linkedProject=null,epoch=0;
  const rpc=(action,...args)=>parent.ScriptoriumCertificates.request(window,action,...args);
  const projectKind=()=>state.title==='Crisma'?'certificado_crisma':'certificado_eucaristia';
@@ -18,7 +18,7 @@
  async function restore(record,copy=false,imported=false){const p=record.project;if(p?.schema!==2||!['certificado_eucaristia','certificado_crisma'].includes(p.kind))throw Error('Modelo inválido.');const c=p.certificate,next=C.snapshot(c),asset=c.art?await CertificateSVG.read(new File([c.art],'arte.svg')):null;
   for(const s of next.signers){if(s.svg)s.svg=(await CertificateSVG.read(new File([s.svg],'assinatura.svg'))).svg}
   clearFonts();for(const f of c.fonts||[])await fontLoad(f);state=next;for(const k of ['twoUpArt','printLayout','fonts','linkedProject'])delete state[k];fullArtwork=asset;if(asset&&c.twoUpArt)state.art=CertificateSVG.cropHalf(asset.svg).svg;else state.art=asset?.svg||'';linkedProject=c.linkedProject||null;$('two-up-art').checked=!!c.twoUpArt;$('print-layout').value=c.printLayout||'single';$('cert-name').value=copy&&!imported?(p.title.slice(0,141)+' (cópia)'):p.title;id=copy?null:record.id;version=copy?0:record.version;pending=null;dirty=copy;syncInputs();status(copy?'Cópia independente. Salve para guardar.':'Modelo carregado do Drive.')}
- async function list(){try{let [a,t]=await Promise.all([rpc('certificateList'),rpc('certificateArchived')]);const target=$('cert-list'),trash=$('cert-trash');target.replaceChildren();trash.replaceChildren();
+ async function list(){if(window.CertificatePageLayout){try{parent.ScriptoriumCertificates.refreshLibrary(window)}catch(_){}return}try{let [a,t]=await Promise.all([rpc('certificateList'),rpc('certificateArchived')]);const target=$('cert-list'),trash=$('cert-trash');target.replaceChildren();trash.replaceChildren();
  for(const [rows,list,arch] of [[a.projects,target,false],[t.projects,trash,true]]){if(!rows.length)list.append(el('p',arch?'Lixeira vazia.':'Nenhum certificado salvo.'));for(const x of rows){const row=el('div');row.className='cert-library-row';row.append(el('strong',x.title),el('small',x.kind==='certificado_crisma'?'Crisma':'Primeira Eucaristia'));
   if(arch)row.append(button('Restaurar',()=>transition(x,true)));else row.append(button('Abrir',()=>open(x)),button('Duplicar',()=>open(x,true)),button('Lixeira',()=>transition(x,false)));list.append(row)}}}
  catch(e){status(e.message,true)}}
@@ -35,8 +35,8 @@
  $('cert-new').onclick=()=>{if(askLeave()){reset(parent.ScriptoriumCertificates.context(window));list()}};
  $('cert-import').onchange=async()=>{const file=$('cert-import').files[0];if(!file||!askLeave())return;lock(true);try{if(file.size>8500000)throw Error('Modelo acima do limite de 8,5 MB.');const project=JSON.parse(await file.text());await restore({project},true,true)}catch(e){status(e.message,true)}finally{lock(false);$('cert-import').value=''}};
  $('cert-name').oninput=mark;
- $('cert-work').addEventListener('input',e=>{if(!['filter','sample','field'].includes(e.target.id))mark()});$('cert-work').addEventListener('change',e=>{if(!['filter','sample','field'].includes(e.target.id))mark()});$('cert-work').addEventListener('click',e=>{if(e.target.closest('button')&&e.target.id!=='print')mark()});$('paper').addEventListener('pointerup',mark);
- window.CertificateWorkspace=Object.freeze({canClose:askLeave,isDirty:()=>dirty||!!pending||busy,dispose(){epoch++;clearFonts();state=blank();fullArtwork=null;pending=null;id=null;version=0;dirty=false;}});
+ $('cert-work').addEventListener('input',e=>{if(!e.target.closest('#cert-zoom-controls')&&!['filter','sample','field'].includes(e.target.id))mark()});$('cert-work').addEventListener('change',e=>{if(!e.target.closest('#cert-zoom-controls')&&!['filter','sample','field'].includes(e.target.id))mark()});$('cert-work').addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#cert-zoom-controls')&&e.target.id!=='print')mark()});$('paper').addEventListener('pointerup',mark);
+ window.CertificateWorkspace=Object.freeze({canClose:askLeave,save:()=>save(),modelId:()=>id,isDirty:()=>dirty||!!pending||busy,dispose(){epoch++;clearFonts();state=blank();fullArtwork=null;pending=null;id=null;version=0;dirty=false;}});
  setInterval(()=>{if(id&&dirty&&!busy&&!pending&&navigator.onLine)save()},60000);
- try{reset(parent.ScriptoriumCertificates.context(window));list()}catch(e){status('Abra Certificados pelo Scriptorium autenticado.',true);$('cert-work').inert=true;$('cert-controls').inert=true;}
+ try{const ctx=parent.ScriptoriumCertificates.context(window);reset(ctx);if(window.CertificatePageLayout&&ctx.openId){open({id:ctx.openId},!!ctx.copy)}else if(window.CertificatePageLayout&&ctx.importProject){lock(true);restore({project:ctx.importProject},true,true).catch(e=>status(e.message,true)).finally(()=>lock(false))}else list()}catch(e){status('Abra Certificados pelo Scriptorium autenticado.',true);$('cert-work').inert=true;$('cert-controls').inert=true;}
 })();

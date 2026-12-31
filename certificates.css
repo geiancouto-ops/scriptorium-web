@@ -11,3 +11,19 @@ main{padding:12px 18px 30px;max-width:none}#cert-controls{display:grid;grid-temp
 @font-face{font-family:Raleway;font-weight:700;font-style:normal;src:url("cert-Raleway_700Bold.ttf") format("truetype");font-display:swap}
 @font-face{font-family:Lora;font-weight:400;font-style:normal;src:url("cert-Lora_400Regular.ttf") format("truetype");font-display:swap}
 @font-face{font-family:Lora;font-weight:700;font-style:normal;src:url("cert-Lora_700Bold.ttf") format("truetype");font-display:swap}
+/* The compact library and Save button now live in the main shell. */
+#cert-library,#cert-new,#cert-import,#cert-save,.cert-import-label{display:none!important}
+#cert-controls{grid-template-columns:minmax(0,1fr) auto}
+#cert-controls #cert-sync{grid-column:1/-1}
+#cert-controls .cert-actions{justify-content:flex-end}
+@media(max-width:700px){#cert-controls{grid-template-columns:1fr}#cert-controls .cert-actions{justify-content:flex-start}}
+#cert-zoom-controls{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin:8px 0 10px;color:var(--wine)}
+#cert-zoom-controls button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:35px;padding:6px 10px;white-space:nowrap}
+#cert-zoom-controls button svg{width:17px;height:17px}
+#cert-zoom-controls button:disabled{opacity:.45;cursor:default}
+#cert-zoom-range{display:inline-block;width:126px;padding:0;margin:0;accent-color:var(--wine)}
+#cert-zoom-value{min-width:72px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+#cert-canvas{display:block;position:relative;overflow:auto;overscroll-behavior:contain;height:clamp(340px,calc(100dvh - 315px),760px);max-height:none;padding:10px;scrollbar-gutter:stable}
+#cert-paper-stage{display:flex;justify-content:center;align-items:flex-start;min-width:100%;width:max-content;min-height:100%}
+#cert-canvas #paper{max-width:none;flex:none;min-width:0}
+@media(max-width:760px){#cert-zoom-controls{justify-content:flex-start;gap:5px}#cert-zoom-range{width:85px}#cert-canvas{height:56dvh;min-height:280px}#cert-zoom-value{min-width:61px}#cert-zoom-controls button{font-size:12px}}
