@@ -1,0 +1,57 @@
+/* User administration UI; server rechecks administrator on each request. */
+'use strict';
+(()=>{
+ const $=id=>document.getElementById(id);let active=false,busy=false,epoch=0,editing=null,users=[];
+ function make(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+ function message(s,bad=false){$('admin-status').textContent=s;$('admin-status').classList.toggle('admin-error',bad);}
+ function state(on){busy=on;$('admin-submit').disabled=on;$('admin-name').disabled=on;$('admin-email').disabled=on||!!editing;$('admin-refresh').disabled=on;$('admin-cancel-edit').disabled=on;for(const b of $('admin-list').querySelectorAll('button'))b.disabled=on;}
+ function resetForm(){editing=null;$('admin-name').value='';$('admin-email').value='';$('admin-email').disabled=false;$('admin-form-title').textContent='Cadastrar usuário';$('admin-submit').textContent='Cadastrar';$('admin-cancel-edit').hidden=true;}
+ function render(){
+  const list=$('admin-list');list.replaceChildren();
+  for(const user of users){
+   const row=make('article',undefined,'admin-row'),info=make('div',undefined,'admin-person'),name=make('strong',user.name),mail=make('span',user.email,'admin-email'),status=make('span',user.active?'Ativo':'Inativo','admin-badge '+(user.active?'active':'inactive'));
+   info.append(name,mail);const meta=make('div',undefined,'admin-meta');meta.append(make('span',user.role==='admin'?'Administrador':'Usuário','admin-role'),status);
+   row.append(info,meta);if(user.role!=='admin'){
+    const actions=make('div',undefined,'admin-actions'),edit=make('button','Editar nome'),toggle=make('button',user.active?'Desativar':'Reativar');edit.type=toggle.type='button';edit.onclick=()=>{if(busy||!active)return;editing=user.id;$('admin-name').value=user.name;$('admin-email').value=user.email;$('admin-email').disabled=true;$('admin-form-title').textContent='Editar nome';$('admin-submit').textContent='Salvar nome';$('admin-cancel-edit').hidden=false;$('admin-name').focus()};toggle.className=user.active?'admin-danger':'admin-reactivate';toggle.onclick=()=>changeStatus(user);actions.append(edit,toggle);row.append(actions);
+   }else{row.append(make('span','Conta protegida','admin-protected'));}
+   list.append(row);
+  }
+  $('admin-count').textContent=users.length+' conta(s) · '+users.filter(x=>x.active).length+' ativa(s)';
+ }
+ async function refresh(){
+  const stamp=epoch;if(!active)return;
+  const result=await window.ScriptoriumLogin.rpc('adminListUsers');
+  if(stamp!==epoch||!active)return;users=result.users;render();
+ }
+ async function open(){
+  if(busy||!active)return;epoch++;const stamp=epoch;resetForm();message('Carregando usuários…');$('admin-dialog').showModal();state(true);
+  try{await refresh();if(stamp===epoch)message('')}catch(e){if(stamp===epoch)message(e.message,true)}finally{if(stamp===epoch)state(false)}
+ }
+ async function save(e){
+  e.preventDefault();if(busy||!active)return;const stamp=epoch;state(true);message(editing?'Salvando nome…':'Cadastrando usuário…');
+  try{
+   const name=$('admin-name').value.trim(),email=$('admin-email').value.trim();
+   if(editing)await window.ScriptoriumLogin.rpc('adminRenameUser',editing,name);
+   else await window.ScriptoriumLogin.rpc('adminCreateUser',{name,email});
+   if(stamp!==epoch||!active)return;
+   const edit=!!editing;await refresh();resetForm();message(edit?'Nome atualizado.':'Usuário cadastrado. Já pode entrar com o próprio e-mail e solicitar um código.');
+  }catch(e){if(stamp===epoch)message(e.message,true)}finally{if(stamp===epoch)state(false)}
+ }
+ async function changeStatus(user){
+  if(busy||!active)return;
+  if(user.active&&!window.confirm('Desativar '+user.name+'? O acesso será bloqueado e os projetos serão preservados.'))return;
+  const stamp=epoch;state(true);message('Atualizando acesso…');
+  try{await window.ScriptoriumLogin.rpc('adminSetActive',user.id,!user.active);if(stamp!==epoch||!active)return;await refresh();if(editing===user.id)resetForm();message(user.active?'Acesso desativado. Os arquivos foram preservados.':'Acesso reativado.')}
+  catch(e){if(stamp===epoch)message(e.message,true)}finally{if(stamp===epoch)state(false)}
+ }
+ function close(){if(busy)return;epoch++;if($('admin-dialog').open)$('admin-dialog').close();resetForm();message('');users=[];$('admin-list').replaceChildren();}
+ window.ScriptoriumAdmin=Object.freeze({
+  setup(user){active=user?.role==='admin';$('admin-users').hidden=!active;if(!active)close();},
+  lock(){active=false;busy=false;epoch++;if($('admin-dialog')?.open)$('admin-dialog').close();if($('admin-users'))$('admin-users').hidden=true;if($('admin-list'))$('admin-list').replaceChildren();users=[];}
+ });
+ document.addEventListener('DOMContentLoaded',()=>{
+  $('admin-users').onclick=open;$('admin-close').onclick=close;$('admin-form').onsubmit=save;$('admin-cancel-edit').onclick=()=>{resetForm();message('')};
+  $('admin-refresh').onclick=async()=>{if(busy||!active)return;const stamp=epoch;state(true);try{await refresh();message('Lista atualizada.')}catch(e){message(e.message,true)}finally{if(stamp===epoch)state(false)}};
+  $('admin-dialog').addEventListener('cancel',e=>{e.preventDefault();close()});
+ },{once:true});
+})();

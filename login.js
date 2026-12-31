@@ -5,7 +5,7 @@
  const el=id=>document.getElementById(id);
  const msg=(s,error=false)=>{el('otp-status').textContent=s;el('otp-status').classList.toggle('otp-error',error)};
  const raw=(action,args)=>window.ScriptoriumRPC('scriptoriumRpc',action,args);
- function viewLogin(){
+ function viewLogin(){window.ScriptoriumAdmin?.lock();
   document.querySelector('header.app-header').hidden=true;el('otp-panel').hidden=false;el('workspace').hidden=true;el('logout').hidden=true;el('save').hidden=true;el('download').hidden=true;
   el('save-status').textContent='Acesso privado';
  }
@@ -47,7 +47,7 @@
   state(true);try{if(token)await raw('logout',[token]);clearDraft();token=null;location.reload();}
   catch(e){if(e.code==='AUTH_REQUIRED'){clearDraft();token=null;location.reload();return}msg(e.message,true);el('save-status').textContent='Não foi possível sair. Tente novamente.'}finally{state(false)}
  }
- const actions=new Set(['getBootstrap','listProjects','saveProject','loadProject','getDailyReadings']);
+ const actions=new Set(['getBootstrap','listProjects','saveProject','loadProject','getDailyReadings','adminListUsers','adminCreateUser','adminSetActive','adminRenameUser']);
  window.ScriptoriumLogin=Object.freeze({
   start(onEnter,onCanLeave,onClear){enter=onEnter;canLeave=onCanLeave;clearDraft=onClear;viewLogin();el('otp-form').addEventListener('submit',e=>{e.preventDefault();challenge?verify():request()});el('otp-resend').onclick=request;el('otp-change').onclick=()=>{if(!busy){resetCode();msg('');el('otp-email').focus()}};el('logout').onclick=logout;interval=setInterval(tick,1000);tick();},
   async rpc(action,...args){if(!actions.has(action)||!token)throw Object.assign(new Error('Entre para continuar.'),{code:'AUTH_REQUIRED'});try{return await raw(action,[token,...args])}catch(e){if(e.code==='AUTH_REQUIRED')expire();throw e}}
