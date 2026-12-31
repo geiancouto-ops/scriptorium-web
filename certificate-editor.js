@@ -67,6 +67,15 @@ function display(paper,row,edit){
  setSVGImage(art,state.art||(window.CertificateProduction?'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 148 210"><rect width="148" height="210" fill="#fffdf7"/></svg>':demo(state.title)));
  const existing=new Map([...paper.querySelectorAll(':scope > .cert-field')].map(b=>[b.dataset.fieldId,b]));
  const width=edit?(paper.clientWidth||480):state.width*96/25.4,height=width*state.height/state.width;
+ // Real names share the smallest size that fits any populated catechist slot.
+ // Placeholder labels never constrain the actual names; unassigned fields stay out of print.
+ let catechistSize=Infinity;
+ for(const f of state.fields){
+  const val=row?.values[f.key];
+  if(!/^catechist-[1-6]-name$/.test(f.key)||!val)continue;
+  const text=f.case==='upper'?val.toLocaleUpperCase('pt-BR'):val;
+  catechistSize=Math.min(catechistSize,fontSize(text,width*f.w,height*f.h,f));
+ }
  for(const f of state.fields){
   if(/^catechist-[1-6]-signature$/.test(f.key))continue;
   const val=row?.values[f.key]||'',signature=f.key.endsWith('-signature');
@@ -90,7 +99,7 @@ function display(paper,row,edit){
   if(signature&&val){let im=b.querySelector('img');if(!im){im=el('img');im.alt='';im.style.objectPosition='center bottom';b.replaceChildren(im)}setSVGImage(im,val)}
   else {const text=val?(f.case==='upper'?val.toLocaleUpperCase('pt-BR'):val):keys[f.key];if(b.querySelector('img')||b.textContent!==text)b.textContent=text}
   b.style.justifyContent=f.align==='left'?'flex-start':f.align==='right'?'flex-end':'center';b.style.textAlign=f.align==='left'?'left':f.align==='right'?'right':'center';b.style.fontFamily=fontFamily(f);b.style.fontWeight=f.weight==='bold'?'700':'400';b.style.color=/^#[0-9a-f]{6}$/i.test(f.color||'')?f.color:'#642b35';
-  b.style.fontSize=fontSize(b.textContent,width*f.w,height*f.h,f)+'px'
+  b.style.fontSize=(/^catechist-[1-6]-name$/.test(f.key)&&val&&Number.isFinite(catechistSize)?catechistSize:fontSize(b.textContent,width*f.w,height*f.h,f))+'px'
  }
  for(const b of existing.values())b.remove();
  if(edit)pruneCertificateImages()
