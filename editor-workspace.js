@@ -468,9 +468,9 @@ window.ScriptoriumLogin.start(async()=>{setBusy(true);try{const [b]=await Promis
  function communionUI(){
   const at=p?communionAPI().communionSection(p.blocks):-1;
   communionPanel.hidden=at<0||!p||p.kind==='poesia';
-  communionAdd.disabled=at<0||!core?.communionRite()||communionLoading||communionAdding||busy;
+  communionAdd.disabled=at<0||!core?.communionRite()||communionLoading||communionAdding||busy;$('communion-connect-bottom').hidden=!!core?.communionRite();
   communionRefresh.disabled=communionLoading||communionAdding;communionOptions();
-  if(!core?.communionRite())communionStatus.textContent='Conecte a biblioteca com o Rito da Comunhão cadastrado.';
+  if(!core?.communionRite())communionStatus.textContent='Biblioteca ainda indisponível. Toque em Atualizar biblioteca, sem sair do editor.';
   else if(!communionLoading&&!communionAdding)communionStatus.textContent='Rito padrão disponível. Confira a fórmula própria da data após a Comunhão.';
  }
  function communionProjectChanged(){
@@ -489,7 +489,7 @@ window.ScriptoriumLogin.start(async()=>{setBusy(true);try{const [b]=await Promis
   }catch(e){if(rev===communionRev)communionSongMessage.textContent=e.message}
   finally{if(rev===communionRev){communionLoading=false;communionUI()}}
  }
- communionPanel.addEventListener('toggle',()=>{communionProjectChanged();if(communionPanel.open&&!communionLoaded)communionList()});
+ communionPanel.addEventListener('toggle',()=>{communionProjectChanged();if(communionPanel.open){connectCommon();if(!communionLoaded)communionList()}});
  communionRefresh.onclick=communionList;
  Object.values(communionSelects).forEach(x=>x.onchange=()=>{communionConfirm.checked=false;communionOptions()});
  communionSongAdd.onclick=()=>{const id=communionSelects.communion.value,s=communionRows.find(x=>x.id===id&&communionAPI().riteSongMatches(x,'communion'));if(!s||communionAdding||communionChosen.length>=20)return;if(communionChosen.some(x=>x.id===id||communionIdentity(x)===communionIdentity(s)))return;communionChosen.push({id:s.id,title:s.title,author:s.author||''});communionSelects.communion.value='';communionConfirm.checked=false;communionSongMessage.textContent='Canto adicionado à lista.';communionRenderOrder();communionSelects.communion.focus();};
@@ -518,37 +518,46 @@ window.ScriptoriumLogin.start(async()=>{setBusy(true);try{const [b]=await Promis
   if(!loading)loading=fetch('missal-catalog-v1.json',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('Catálogo indisponível.');return r.json()}).then(data=>{catalogData=data;core=window.ScriptoriumMissalCore.create(data);refresh();return core}).finally(()=>{loading=null});
   return loading;
  }
- const bridgeOrigin="https://n-cyz3obygageikljvovd6cx3rmpgoknfnyvzydii-0lu-script.googleusercontent.com";
- const bridgeUrl="https://script.google.com/macros/s/AKfycbw2IAyqOROL0VZ4lBRUTucD3MSmWMNKzLt2qjrGidAOec55cyxAN1H-isHmucDwYO7E/exec";
- let connection=null;
- function stopConnection(close=true){const r=connection;connection=null;if(r){clearTimeout(r.timer);if(close)try{r.popup.close()}catch(_){}}}
- $('missal-connect').addEventListener('click',()=>{
-  try{const c=session();if(!c)throw Error('Abra um projeto primeiro.');
-   stopConnection();const channel=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
-   const url=new URL(bridgeUrl);url.searchParams.set('channel',channel);
-   const popup=window.open(url.href,'_blank','popup,width=760,height=800');if(!popup)throw Error('Permita pop-ups para abrir a biblioteca privada.');
-   connection={popup,channel,owner:c,timer:setTimeout(()=>{stopConnection();notice.textContent='Conexão expirou. Abra a biblioteca novamente.'},300000)};
-   notice.textContent='Na janela da biblioteca, confirme sua própria conta Google e clique em Conectar biblioteca ao editor.';
-  }catch(e){notice.textContent=e.message}
- });
- window.addEventListener('message',async ev=>{
-  const r=connection;if(!r||ev.origin!==bridgeOrigin||!ev.data||ev.data.type!=='SCRIPTORIUM_MISSAL_PRIVATE_V1'||ev.data.channel!==r.channel)return;
-  try{if(!ev.source||ev.source.top!==r.popup||r.owner!==session())return;
-   const email=typeof ev.data.email==='string'?ev.data.email.trim().toLowerCase():'';if(!email)return;
-   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('scriptorium-drafts-v1:'+email));
-   if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!==r.owner.principal||r!==connection||r.owner!==session()){notice.textContent='A conta Google da biblioteca deve ser a mesma conta usada no Scriptorium.';stopConnection();return;}
-   const data=ev.data.data;if(!data||!Array.isArray(data.items)||data.items.length>14)return;
-   const raw=JSON.stringify(data);if(raw.length>130000)return;
-   stopConnection(false);await load();if(r.owner!==session())return;
-   const candidate=window.ScriptoriumMissalCore.create(catalogData),count=candidate.importFile(raw,true);core=candidate;refresh();
-   notice.textContent=count+' oração(ões) conectada(s) da biblioteca comum. Escolha e confira com o celebrante.';
-   try{r.popup.close()}catch(_){}
-  }catch(e){stopConnection();notice.textContent=e.message}
- });
- $('date').addEventListener('change',()=>{calendarReset();if(panel.open)formulaUI()});$('day-celebration').addEventListener('change',()=>{if(panel.open)formulaUI()});panel.addEventListener('toggle',async()=>{if(!panel.open)return;session();try{await load();notice.textContent=core.list().filter(x=>x.textAvailable).length+' oração(ões) disponíveis. Conecte a biblioteca comum ou importe um arquivo autorizado para esta sessão.'}catch(e){notice.textContent=e.message}});
+ const libAdmin=$('missal-library-admin'),libImportFile=$('missal-library-file'),libImportAuthorized=$('missal-library-authorized'),libImport=$('missal-library-import'),libStatus=$('missal-library-status');
+ let connection=null,libraryReady=false,libraryBusy=false,libraryAdmin=false;
+ function stopConnection(){connection=null;libraryReady=false;libraryBusy=false;libraryAdmin=false;libAdmin.hidden=true;libImportFile.value='';libImportAuthorized.checked=false;libImport.disabled=true}
+ function updateLibraryButtons(){for(const id of ['missal-connect','communion-connect','communion-connect-bottom'])$(id).disabled=libraryBusy;libAdmin.hidden=!libraryAdmin;libImport.disabled=libraryBusy||!libraryAdmin||!libImportAuthorized.checked||!libImportFile.files.length}
+ function libraryMessage(text){notice.textContent=text;libStatus.textContent=text;if(!core?.communionRite())communionStatus.textContent=text}
+ function libraryAccept(r,c){
+  if(c!==session())throw Error('Sessão ou projeto mudou.');
+  if(!r||!Number.isSafeInteger(r.revision)||r.revision<0||typeof r.admin!=='boolean'||r.revision===0&&r.data!==null||r.revision>0&&!r.data)throw Error('Resposta da biblioteca inválida.');
+  let candidate=window.ScriptoriumMissalCore.create(catalogData),count=0;
+  if(r.data){const raw=JSON.stringify(r.data);if(raw.length>130000)throw Error('Biblioteca acima do limite.');count=candidate.importFile(raw,true)}
+  core=candidate;revision=r.revision;libraryReady=true;libraryAdmin=r.admin;loadedOwner=c;refresh();updateLibraryButtons();
+  libraryMessage(r.data?count+' oração(ões) na biblioteca comum · revisão '+revision+'. Conectada pelo login do Scriptorium.':'A biblioteca comum ainda não foi cadastrada; consulte o administrador.');
+  if(core.communionRite())communionStatus.textContent='Biblioteca conectada automaticamente. Rito padrão disponível.';
+ }
+ async function connectCommon(force=false){
+  const c=session();if(!c)return;if(connection?.owner===c)return connection.promise;if(libraryReady&&loadedOwner===c&&!force)return;
+  const request={owner:c,promise:null};connection=request;libraryBusy=true;updateLibraryButtons();libraryMessage('Conectando biblioteca pelo seu login…');
+  request.promise=(async()=>{try{await load();const r=await rpc('missalLibraryGet');if(connection!==request||c!==session())return;libraryAccept(r,c)}
+   catch(e){if(connection===request&&c===session())libraryMessage(e.message==='Confira os dados, o formato e o tamanho do projeto.'?'A biblioteca integrada está sendo configurada. Tente novamente após a atualização.':e.message)}
+   finally{if(connection===request){connection=null;libraryBusy=false;updateLibraryButtons();communionUI();if(!core?.communionRite())communionStatus.textContent=notice.textContent;}}
+  })();return request.promise;
+ }
+ $('missal-connect').addEventListener('click',()=>connectCommon(true));
+ $('communion-connect-bottom').addEventListener('click',()=>connectCommon(true));
+ libImportFile.onchange=libImportAuthorized.onchange=updateLibraryButtons;
+ libImport.onclick=async()=>{const c=session(),f=libImportFile.files[0];if(!c||!libraryAdmin||!f||!libImportAuthorized.checked||libraryBusy)return;
+  if(f.size>130000){libraryMessage('Arquivo acima do limite.');return}
+  const baseRevision=revision,request={owner:c,promise:null},oldFile=f;connection=request;libraryBusy=true;updateLibraryButtons();
+  try{const raw=await f.text(),data=JSON.parse(raw);if(c!==session()||connection!==request||!libImportAuthorized.checked||libImportFile.files[0]!==oldFile)throw Error('A seleção mudou.');
+   await load();const candidate=window.ScriptoriumMissalCore.create(catalogData);candidate.importFile(raw,true);
+   if(revision>0&&!confirm('Atualizar a biblioteca comum para todos os usuários ativos? Os projetos salvos não serão alterados.'))return;
+   const r=await rpc('missalLibrarySave',{authorized:true,baseRevision,data});if(c!==session()||connection!==request)return;libraryAccept(r,c);libImportFile.value='';libImportAuthorized.checked=false;libraryMessage('Biblioteca comum atualizada · revisão '+revision+'.');
+  }catch(e){if(connection===request)libraryMessage(e.message)}
+  finally{if(connection===request){connection=null;libraryBusy=false;updateLibraryButtons();communionUI()}}
+ };
+
+ $('date').addEventListener('change',()=>{calendarReset();if(panel.open)formulaUI()});$('day-celebration').addEventListener('change',()=>{if(panel.open)formulaUI()});panel.addEventListener('toggle',()=>{if(panel.open)connectCommon()});
  select.addEventListener('change',()=>{session();refresh();if(select.value&&core){const x=core.get(select.value);notice.textContent=x.textAvailable?(p?.kind==='primeira'&&x.firstCommunionText?'O texto próprio da Primeira Comunhão será utilizado; confira prefácio, tempo litúrgico e aclamação com o celebrante.':'Texto disponível para revisão e inserção.'):'Referência disponível; texto integral ainda não importado.'}});
  file.addEventListener('change',async()=>{const f=file.files[0],c=session();if(!f)return;try{if(!c)throw Error('Entre no Scriptorium primeiro.');if(!authorized.checked)throw Error('Confirme a autorização de uso antes de importar.');if(f.size>window.ScriptoriumMissalCore.MAX)throw Error('Arquivo muito grande.');const raw=await f.text();const service=await load();if(c!==session())return;const count=service.importFile(raw,authorized.checked);notice.textContent=count+' oração(ões) disponível(is) nesta sessão.';refresh()}catch(e){notice.textContent=e.message}finally{file.value=''}});
  add.addEventListener('click',async()=>{try{if(!session()||!p||p.kind==='poesia'||!core)throw Error('Abra um livreto litúrgico.');if(p.blocks.length>=300)throw Error('Limite de 300 blocos.');const project=p,stamp=editNo,c=session(),id=select.value;const choice=selectedPreface(id);const b=applySelectedPreface(await applyFormula(core.block(id,p.kind)),id,choice);const song=await selectedSanto();if(project!==p||stamp!==editNo||c!==session()||id!==select.value)throw Error('O projeto ou seleção mudou. Tente novamente.');const section=sectionIndex();if(section<0)throw Error('Crie a seção Liturgia Eucarística primeiro.');let at=section+1;while(at<p.blocks.length&&p.blocks[at].kind!=='section')at++;if(p.blocks.slice(section+1,at).some(x=>x.source?.startsWith('Missal CNBB 2023 ·')))throw Error('Já há uma oração do catálogo neste trecho. Edite ou remova o bloco existente.');const next=p.blocks.slice();if(song&&p.blocks.slice(section+1,at).some(b=>b.kind==='song'&&window.ScriptoriumMissalCore.songMatchesSanctus({slot:b.slot||b.option})))throw Error('Já existe um canto do Santo nesta seção. Remova a duplicação antes de inserir.');const blocks=song?window.ScriptoriumMissalCore.splitSanctus(b,song):[b];next.splice(at,0,...blocks);if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');p.blocks=next;selected=at;markDirty();renderBlocks();preview(false);notice.textContent='Oração inserida na Liturgia Eucarística. Confira a edição, as rubricas e o texto com o celebrante.';}catch(e){notice.textContent=e.message}});
  $('logout').addEventListener('click',()=>{core?.clear();stopConnection();clearSanto();communionReset();authorized.checked=false;refresh()},{capture:true});
- window.ScriptoriumMissalPanel=Object.freeze({projectChanged:()=>{session();panel.hidden=!p||p.kind==='poesia';communionProjectChanged()}});
+ window.ScriptoriumMissalPanel=Object.freeze({projectChanged:()=>{session();panel.hidden=!p||p.kind==='poesia';communionProjectChanged();if(!panel.hidden)connectCommon()}});
 })();
