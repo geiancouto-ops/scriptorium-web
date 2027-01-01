@@ -204,7 +204,7 @@ function pieces(project){
   if(b.kind==='song'&&project.kind!=='poesia'){
    const moment=txt(b.option)||(/^missal-santo:/.test(b.slot||'')?'Santo':'');
    const key=moment.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-   const captions={entrada:'CANTO DE ENTRADA',abertura:'CANTO DE ABERTURA',ofertorio:'CANTO DE OFERTÓRIO',comunhao:'CANTO DE COMUNHÃO',final:'CANTO FINAL',santo:'SANTO',sanctus:'SANTO',gloria:'GLÓRIA','ato penitencial':'ATO PENITENCIAL','aclamacao ao evangelho':'ACLAMAÇÃO AO EVANGELHO','cordeiro de deus':'CORDEIRO DE DEUS'};
+   const captions={entrada:'CANTO DE ENTRADA',abertura:'CANTO DE ABERTURA',ofertorio:'CANTO DE OFERTÓRIO',comunhao:'CANTO DE COMUNHÃO',final:'CANTO FINAL',santo:'SANTO',sanctus:'SANTO',gloria:'GLÓRIA','ato penitencial':'ATO PENITENCIAL','aclamacao ao evangelho':'ACLAMAÇÃO AO EVANGELHO','cordeiro de deus':'CORDEIRO DE DEUS','cordeiro':'CORDEIRO DE DEUS','pai-nosso':'PAI-NOSSO','pos-comunhao':'CANTO DE AÇÃO DE GRAÇAS'};
    const normalizedTitle=txt(b.title).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
    const patron=/^hino do(?:\(a\))? padroeir[oa](?:\(a\))?$/.test(key)||key==='hino da padroeira'||key==='hino do padroeiro'||(key==='outros'&&/^hino de nossa senhora de fatima\s*-\s*itarema$/.test(normalizedTitle));
    const heading=patron?'HINO DO(A) PADROEIRO(A)':captions[key]||moment||txt(b.title)||'CANTO';

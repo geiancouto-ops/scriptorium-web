@@ -9,7 +9,7 @@
    if(!x||!clean(x.id,40)||!clean(x.title,160)||!clean(x.category,70)||refs.has(x.id)||x.textAvailable!==false)throw Error('Entrada de catálogo inválida.');
    let reference=null;if(x.reference!==undefined){const u=new URL(x.reference);if(u.protocol!=='https:'||u.hostname!=='hojeediadeliturgia.wordpress.com'||u.username||u.password)throw Error('Referência inválida.');reference=u.href;}refs.set(x.id,Object.freeze({id:x.id,title:x.title,category:x.category,reference}));
   }
-  let texts=new Map(),prefaces=new Map();
+  let texts=new Map(),prefaces=new Map(),communionRite=null;
   function importFile(raw,authorized){
    if(authorized!==true)throw Error('Confirme a autorização de uso do arquivo.');
    if(typeof raw!=='string'||raw.length>MAX)throw Error('Arquivo de orações excede o limite.');
@@ -21,12 +21,12 @@
     if(x.firstCommunionText!==undefined&&!clean(x.firstCommunionText,30000))throw Error('Variante de Primeira Comunhão inválida.');
     next.set(x.id,Object.freeze({text:x.text,source:x.source,...(x.firstCommunionText?{firstCommunionText:x.firstCommunionText}:{})}));
    }
-   const validated=validatePrefaces(data.prefaces);texts=next;prefaces=validated;return texts.size;
+   const validated=validatePrefaces(data.prefaces),rite=validateCommunionRite(data.communionRite);texts=next;prefaces=validated;communionRite=rite;return texts.size;
   }
   function list(){return Array.from(refs.values(),r=>({...r,textAvailable:texts.has(r.id)}))}
   function get(id){const r=refs.get(id);if(!r)throw Error('Oração inexistente.');return {...r,textAvailable:texts.has(id),...(texts.get(id)||{})}}
   function block(id,kind){const r=get(id);if(!r.textAvailable)throw Error('Importe o texto autorizado antes de inserir.');return {kind:'dialogue',slot:'missal:'+r.id,title:r.title,text:kind==='primeira'&&r.firstCommunionText?r.firstCommunionText:r.text,source:'Missal CNBB 2023 · '+r.source,state:'pending'};}
-  return Object.freeze({list,get,block,importFile,prefaces:()=>Array.from(prefaces.values()),preface:id=>prefaces.get(id)||null,clear:()=>{texts.clear();prefaces.clear()}});
+  return Object.freeze({list,get,block,importFile,prefaces:()=>Array.from(prefaces.values()),preface:id=>prefaces.get(id)||null,communionRite:()=>communionRite,clear:()=>{texts.clear();prefaces.clear();communionRite=null}});
  }
  // Use only a selected, authorized, existing repository entry; never generate song text.
 function songMatchesSanctus(song){
@@ -265,5 +265,65 @@ function temporalPreviewBlock(block,temporal){
  return {...block,text:a.join('\n\n')};
 }
 
- const api={create,EDITION,LANGUAGE,MAX,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+ // Only the versioned, privately imported ritual may supply spoken text.
+const RITE_KEYS=['source','intro','lord','embolism','doxology','peacePrayer','amen','peaceGreeting','peaceResponse','peaceInvitation','lamb','invitation','response'];
+function validateCommunionRite(r){
+ if(r===undefined)return null;
+ if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==RITE_KEYS.length||Object.keys(r).some(k=>!RITE_KEYS.includes(k))||RITE_KEYS.some(k=>!clean(r[k],k==='source'?320:1800)||/[<>\[\]\r\n]/u.test(r[k])))throw Error('Rito da Comunhão inválido. Nenhum texto foi importado.');
+ return Object.freeze({...r});
+}
+const riteNorm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const riteSlot='missal:communion:';
+function communionSection(blocks){
+ const found=blocks.map((b,i)=>b.kind==='section'&&/^rito (?:da|de) comunhao$/.test(riteNorm(b.title))?i:-1).filter(i=>i>=0);
+ if(found.length!==1)return -1;return found[0];
+}
+const riteKinds={lord:['pai nosso'],lamb:['cordeiro','cordeiro de deus','agnus dei'],communion:['comunhao','canto de comunhao'],thanksgiving:['pos comunhao','acao de gracas','canto de acao de gracas']};
+function riteSongMatches(song,key){return !!song&&riteKinds[key]?.includes(riteNorm(song.slot||song.option))&&song.published!==false&&song.authorized!==false}
+function riteSong(song,key,r){
+ if(!riteSongMatches(song,key)||!clean(song.title,160)||!clean(song.text,30000)||!clean(song.source,500))throw Error('Escolha um canto autorizado do momento litúrgico correto.');
+ if((key==='lord'||key==='lamb')&&riteNorm(song.text.replace(/^\s*\d+[.\-)]\s*/gm,''))!==riteNorm(r[key]))throw Error('O texto do canto deve corresponder integralmente à oração litúrgica. Use o texto padrão ou confira o repertório.');
+ const label={lord:'Pai-Nosso',lamb:'Cordeiro de Deus',communion:'Comunhão',thanksgiving:'Pós-comunhão'}[key];
+ return {kind:'song',slot:riteSlot+key,title:song.title,author:song.author||'',option:label,text:song.text,source:song.source,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};
+}
+function communionFormulary(raw,date,selected){
+ if(!raw||raw.data!==date.split('-').reverse().join('/')||!Array.isArray(raw.celebracoes)||!raw.celebracoes.length||raw.celebracoes.length>12)throw Error('A fonte não confirmou a data da celebração.');
+ const matches=selected?raw.celebracoes.filter(c=>c.id===selected.id&&c.liturgia===selected.title):raw.celebracoes.length===1?raw.celebracoes:[];
+ if(matches.length!==1)throw Error('Selecione a celebração correta na aba Liturgia antes de consultar as orações.');
+ const c=matches[0],source='API Liturgia Diária V3 (independente) · '+c.liturgia+' · '+date+' · conferir CNBB';
+ const prayer=c.oracoes?.comunhao,antiphon=c.antifonas?.comunhao;
+ if(!clean(c.liturgia,250)||!clean(prayer,2500)||/[<>\[\]]/.test(prayer)||!clean(antiphon,1600)||/[<>\[\]]/.test(antiphon))throw Error('A fonte não retornou as orações próprias completas; confira no Missal.');
+ return {date,source,prayer:prayer.trim(),antiphon:antiphon.trim()};
+}
+function composeCommunion(blocks,rite,opts={}){
+ const r=validateCommunionRite(rite);if(!r)throw Error('Conecte a biblioteca comum com o Rito da Comunhão.');
+ const at=communionSection(blocks);if(at<0)throw Error('O projeto precisa ter uma única seção Rito da Comunhão.');
+ const date=opts.date;if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw Error('Informe a data da celebração.');
+ let end=at+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;
+ const old=blocks.slice(at+1,end),managed=b=>typeof b.slot==='string'&&b.slot.startsWith(riteSlot);
+ if(old.some(b=>!managed(b)&&b.text.trim()))throw Error('Já há conteúdo manual nesta seção. Preserve-o ou mova-o antes de inserir o rito automático.');
+ if(old.some(managed)&&!opts.replace)throw Error('O rito já foi inserido. Confirme a atualização para substituir somente os blocos deste rito.');
+ const source='Rito da Comunhão · '+r.source,body=(key,rows,title='')=>({kind:'dialogue',slot:riteSlot+key,title,text:rows.map(([role,value])=>'['+role+'] '+value).join('\n\n'),source,state:'pending'});
+ const P='PRESIDENTE',A='ASSEMBLEIA',s=opts.songs||{}, next=[];
+ next.push(body('intro',[[P,r.intro]],'Rito da Comunhão'));
+ next.push(s.lord?riteSong(s.lord,'lord',r):body('lord',[[A,r.lord]]));
+ next.push(body('peace',[[P,r.embolism],[A,r.doxology],[P,r.peacePrayer],[A,r.amen],[P,r.peaceGreeting],[A,r.peaceResponse],...(opts.peace?[[P,r.peaceInvitation]]:[])]));
+ next.push(s.lamb?riteSong(s.lamb,'lamb',r):body('lamb',[[A,r.lamb]]));
+ next.push(body('invitation',[[P,r.invitation],[A,r.response]]));
+ const retained=key=>old.find(b=>b.slot===riteSlot+key&&b.sourceDate===date&&b.text.trim());
+ const form=opts.formulary;
+ if(form&&(form.date!==date||!clean(form.prayer,2500)||!clean(form.antiphon,1600)||!clean(form.source,500)||/[<>\[\]]/.test(form.prayer+form.antiphon)))throw Error('Formulário próprio inválido.');
+ const antiphon=form?{kind:'text',slot:riteSlot+'communion-antiphon',title:'Antífona de Comunhão',text:form.antiphon,source:form.source,state:'pending',sourceDate:date}:null;
+ const proper=form?{...body('post',[[P,form.prayer.replace(/^Oremos[.:]\s*/iu,'').replace(/\s*Amém[.!]?$/iu,'')],[A,r.amen]],'Oração depois da Comunhão'),source:form.source,sourceDate:date}:null;
+ if(proper)proper.text='[PRESIDENTE] Oremos.\n\n'+proper.text;
+ next.push(s.communion?riteSong(s.communion,'communion',r):antiphon||retained('communion-antiphon')||{kind:'text',slot:riteSlot+'communion-antiphon',title:'Antífona de Comunhão (se não houver canto)',text:'',source:'Formulário litúrgico da celebração · '+date,state:'pending',sourceDate:date});
+ if(s.thanksgiving)next.push(riteSong(s.thanksgiving,'thanksgiving',r));
+ const post=retained('post');
+ next.push(proper||post||{kind:'dialogue',slot:riteSlot+'post',title:'Oração depois da Comunhão',text:'',source:'Formulário litúrgico da celebração · '+date,state:'pending',sourceDate:date});
+ const result=blocks.slice();result.splice(at+1,end-at-1,...next);
+ if(result.length>300||JSON.stringify(result).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:result,selected:at+1};
+}
+
+ const api={create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
