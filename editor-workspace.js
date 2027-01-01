@@ -434,54 +434,83 @@ window.ScriptoriumLogin.start(async()=>{setBusy(true);try{const [b]=await Promis
 
   const communionPanel=$('communion-panel'),communionStatus=$('communion-status'),communionAdd=$('communion-insert'),communionConfirm=$('communion-confirm'),communionRefresh=$('communion-refresh');
  const communionKeys=['lord','lamb','communion','thanksgiving'],communionSelects=Object.fromEntries(communionKeys.map(k=>[k,$('communion-'+k)]));
- let communionRows=[],communionSession=null,communionLoading=false,communionLoaded=false,communionRev=0,communionProject=null;
+ const communionSongAdd=$('communion-song-add'),communionOrder=$('communion-song-order'),communionSongMessage=$('communion-song-message');
+ let communionRows=[],communionChosen=[],communionSession=null,communionLoading=false,communionLoaded=false,communionAdding=false,communionRev=0,communionProject=null;
  const communionAPI=()=>window.ScriptoriumMissalCore;
+ const communionIdentity=s=>communionAPI().communionSongIdentity(s);
+ const communionId=s=>communionAPI().communionSongId(s);
+ function communionOptions(){
+  const x=communionSelects.communion,old=x.value;x.replaceChildren(new Option('Selecione um canto',''));
+  for(const song of communionRows.filter(s=>communionAPI().riteSongMatches(s,'communion')&&!communionChosen.some(z=>z.id===s.id||communionIdentity(z)===communionIdentity(s))))x.append(new Option(song.title+(song.author?' · '+song.author:''),song.id));
+  if([...x.options].some(o=>o.value===old))x.value=old;
+  communionSongAdd.disabled=!x.value||communionChosen.length>=20||communionLoading||communionAdding;
+ }
+ function communionRenderOrder(focusIndex=-1,focusAction=''){
+  communionOrder.replaceChildren();
+  for(const [i,s] of communionChosen.entries()){
+   const li=element('li'),name=element('span',s.title+(s.author?' · '+s.author:''),'communion-song-title');
+   const controls=element('div',undefined,'communion-song-controls');li.append(name,controls);
+   for(const [label,action,off] of [['↑','up',i===0],['↓','down',i===communionChosen.length-1],['Remover','remove',false]]){
+    const btn=element('button',label);btn.type='button';btn.disabled=off||communionAdding;btn.dataset.action=action;btn.setAttribute('aria-label',(action==='up'?'Subir ':action==='down'?'Descer ':'Remover ')+s.title);
+    btn.onclick=()=>{if(communionAdding)return;let dest=i;if(action==='remove'){communionChosen.splice(i,1);dest=Math.min(i,communionChosen.length-1)}else{dest=i+(action==='up'?-1:1);if(dest<0||dest>=communionChosen.length)return;[communionChosen[i],communionChosen[dest]]=[communionChosen[dest],communionChosen[i]]}communionConfirm.checked=false;communionSongMessage.textContent=action==='remove'?'Canto removido da seleção.':'Ordem atualizada.';communionRenderOrder(dest,action);};
+    controls.append(btn);
+   }
+   communionOrder.append(li);
+  }
+  $('communion-song-empty').hidden=communionChosen.length!==0;communionOptions();
+  if(focusIndex>=0){const target=communionOrder.children[focusIndex]?.querySelector('button[data-action="'+focusAction+'"]:not([disabled])')||communionOrder.children[focusIndex]?.querySelector('button:not([disabled])');target?.focus();}
+ }
  function communionReset(){
-  communionRev++;communionRows=[];communionLoading=false;communionLoaded=false;communionConfirm.checked=false;$('communion-daily-authorized').checked=false;$('communion-peace').checked=false;
+  communionRev++;communionRows=[];communionChosen=[];communionLoading=false;communionLoaded=false;communionAdding=false;communionConfirm.checked=false;$('communion-daily-authorized').checked=false;$('communion-peace').checked=false;communionSongMessage.textContent='';
   for(const [k,x] of Object.entries(communionSelects)){const first=x.options[0].textContent;x.replaceChildren(new Option(first,''))}
-  communionRefresh.disabled=false;
+  communionRefresh.disabled=false;communionRenderOrder();
  }
  function communionUI(){
   const at=p?communionAPI().communionSection(p.blocks):-1;
   communionPanel.hidden=at<0||!p||p.kind==='poesia';
-  communionAdd.disabled=at<0||!core?.communionRite()||communionLoading||busy;
-  communionRefresh.disabled=communionLoading;
+  communionAdd.disabled=at<0||!core?.communionRite()||communionLoading||communionAdding||busy;
+  communionRefresh.disabled=communionLoading||communionAdding;communionOptions();
   if(!core?.communionRite())communionStatus.textContent='Conecte a biblioteca com o Rito da Comunhão cadastrado.';
-  else if(!communionLoading)communionStatus.textContent='Rito padrão disponível. Confira a fórmula própria da data após a Comunhão.';
+  else if(!communionLoading&&!communionAdding)communionStatus.textContent='Rito padrão disponível. Confira a fórmula própria da data após a Comunhão.';
  }
  function communionProjectChanged(){
-  const id=ScriptoriumAutosave.identity();if(id!==communionSession||p!==communionProject){communionSession=id;communionProject=p;communionReset()}
+  const id=ScriptoriumAutosave.identity();if(id!==communionSession||p!==communionProject){communionSession=id;communionProject=p;communionReset();if(p)communionChosen=communionAPI().savedCommunionSongs(p.blocks).map(b=>({id:communionId(b),title:b.title,author:b.author||'',existing:b}));communionRenderOrder()}
   communionUI();
  }
  $('communion-connect').onclick=()=>$('missal-connect').click();
  async function communionList(){
-  const c=session(),project=p;if(!c||!p||communionLoading)return;const rev=++communionRev;
-  communionLoading=true;communionAdd.disabled=true;communionRefresh.disabled=true;communionStatus.textContent='Consultando repertório…';
+  const c=session(),project=p;if(!c||!p||communionLoading||communionAdding)return;const rev=++communionRev;
+  communionLoading=true;communionAdd.disabled=true;communionRefresh.disabled=true;communionSongAdd.disabled=true;communionStatus.textContent='Consultando repertório…';
   try{
    const r=await rpc('songList','');if(c!==session()||p!==project||rev!==communionRev)return;
    communionRows=(r.songs||[]).filter(song=>communionKeys.some(k=>communionAPI().riteSongMatches(song,k)));
-   for(const [k,x] of Object.entries(communionSelects)){const old=x.value,first=x.options[0].textContent;x.replaceChildren(new Option(first,''));for(const song of communionRows.filter(song=>communionAPI().riteSongMatches(song,k)))x.append(new Option(song.title+(song.author?' · '+song.author:''),song.id));if([...x.options].some(o=>o.value===old))x.value=old;}
-   communionLoaded=true;
-  }catch(e){if(rev===communionRev)communionStatus.textContent=e.message}
+   for(const [k,x] of Object.entries(communionSelects)){if(k==='communion')continue;const old=x.value,first=x.options[0].textContent;x.replaceChildren(new Option(first,''));for(const song of communionRows.filter(song=>communionAPI().riteSongMatches(song,k)))x.append(new Option(song.title+(song.author?' · '+song.author:''),song.id));if([...x.options].some(o=>o.value===old))x.value=old;}
+   communionLoaded=true;communionRenderOrder();
+  }catch(e){if(rev===communionRev)communionSongMessage.textContent=e.message}
   finally{if(rev===communionRev){communionLoading=false;communionUI()}}
  }
  communionPanel.addEventListener('toggle',()=>{communionProjectChanged();if(communionPanel.open&&!communionLoaded)communionList()});
  communionRefresh.onclick=communionList;
- Object.values(communionSelects).forEach(x=>x.onchange=()=>{communionConfirm.checked=false});
+ Object.values(communionSelects).forEach(x=>x.onchange=()=>{communionConfirm.checked=false;communionOptions()});
+ communionSongAdd.onclick=()=>{const id=communionSelects.communion.value,s=communionRows.find(x=>x.id===id&&communionAPI().riteSongMatches(x,'communion'));if(!s||communionAdding||communionChosen.length>=20)return;if(communionChosen.some(x=>x.id===id||communionIdentity(x)===communionIdentity(s)))return;communionChosen.push({id:s.id,title:s.title,author:s.author||''});communionSelects.communion.value='';communionConfirm.checked=false;communionSongMessage.textContent='Canto adicionado à lista.';communionRenderOrder();communionSelects.communion.focus();};
  $('communion-peace').onchange=$('communion-daily-authorized').onchange=()=>{communionConfirm.checked=false};
- communionAdd.onclick=async()=>{try{
-  const c=session(),project=p,stamp=editNo,rev=communionRev,selection=Object.fromEntries(communionKeys.map(k=>[k,communionSelects[k].value])),peace=$('communion-peace').checked,daily=$('communion-daily-authorized').checked,date=p?.date,chosen=selectedCelebration();
+ communionAdd.onclick=async()=>{if(communionAdding)return;try{
+  const c=session(),project=p,stamp=editNo,rev=communionRev,selection=Object.fromEntries(communionKeys.filter(k=>k!=='communion').map(k=>[k,communionSelects[k].value])),ordered=communionChosen.slice(),peace=$('communion-peace').checked,daily=$('communion-daily-authorized').checked,date=p?.date,chosen=selectedCelebration();
   if(!c||!p||busy||pendingSave||!core?.communionRite())throw Error('Abra um projeto e conecte a biblioteca comum.');
+  if(communionSelects.communion.value)throw Error('Clique em Adicionar canto para incluir o canto selecionado.');
   if(!communionConfirm.checked)throw Error('Confirme as escolhas com o celebrante.');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw Error('Informe a data da celebração.');
+  communionAdding=true;communionAdd.disabled=true;communionRefresh.disabled=true;communionRenderOrder();
   let formulary=null;if(daily){communionStatus.textContent='Consultando as orações próprias da data…';const url='https://liturgia.up.railway.app/v3/'+date.split('-').reverse().join('-');const res=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('Fonte indisponível. Tente novamente ou insira o formulário autorizado manualmente.');const raw=await res.text();if(raw.length>1500000)throw Error('Resposta da fonte acima do limite.');formulary=communionAPI().communionFormulary(JSON.parse(raw),date,chosen);}
-  const songs={};for(const k of communionKeys){const id=selection[k];if(!id)continue;if(!communionRows.some(x=>x.id===id&&communionAPI().riteSongMatches(x,k)))throw Error('Atualize o repertório.');songs[k]=(await rpc('songGet',id)).song;}
-  if(c!==session()||p!==project||editNo!==stamp||rev!==communionRev||!communionConfirm.checked||peace!==$('communion-peace').checked||daily!==$('communion-daily-authorized').checked||p.date!==date||JSON.stringify(selectedCelebration())!==JSON.stringify(chosen)||communionKeys.some(k=>selection[k]!==communionSelects[k].value))throw Error('O projeto ou seleção mudou. Tente novamente.');
+  const songs={};for(const k of Object.keys(selection)){const id=selection[k];if(!id)continue;if(!communionRows.some(x=>x.id===id&&communionAPI().riteSongMatches(x,k)))throw Error('Atualize o repertório.');songs[k]=(await rpc('songGet',id)).song;}
+  songs.communion=[];
+  for(const entry of ordered){if(entry.existing){songs.communion.push({existing:entry.existing});continue}if(!communionRows.some(x=>x.id===entry.id&&communionAPI().riteSongMatches(x,'communion')))throw Error('Um canto selecionado não está mais disponível. Atualize e confira a lista.');const song=(await rpc('songGet',entry.id)).song;if(!song||song.id!==entry.id)throw Error('Canto não localizado.');songs.communion.push(song);}
+  if(c!==session()||p!==project||editNo!==stamp||rev!==communionRev||!communionConfirm.checked||peace!==$('communion-peace').checked||daily!==$('communion-daily-authorized').checked||p.date!==date||JSON.stringify(selectedCelebration())!==JSON.stringify(chosen)||Object.keys(selection).some(k=>selection[k]!==communionSelects[k].value)||ordered.length!==communionChosen.length||ordered.some((x,i)=>x!==communionChosen[i])||communionSelects.communion.value)throw Error('O projeto ou seleção mudou. Tente novamente.');
   const existing=p.blocks.some(b=>typeof b.slot==='string'&&b.slot.startsWith('missal:communion:'));
-  if(existing&&!confirm('Atualizar os blocos automáticos do Rito da Comunhão? A oração própria já preenchida da mesma data será preservada.'))return;
+  if(existing&&!confirm('Atualizar os blocos automáticos com os cantos na ordem escolhida? Os cantos salvos mantidos na lista e a oração própria da mesma data serão preservados.'))return;
   const result=communionAPI().composeCommunion(p.blocks,core.communionRite(),{date,peace,songs,formulary,replace:existing});
-  p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);communionStatus.textContent='Rito da Comunhão inserido. Confira a antífona ou canto e a oração própria da celebração.';
- }catch(e){communionStatus.textContent=e.message}};
+  p.blocks=result.blocks;communionChosen=communionAPI().savedCommunionSongs(p.blocks).map(b=>({id:communionId(b),title:b.title,author:b.author||'',existing:b}));selected=result.selected;markDirty();renderBlocks();preview(false);communionStatus.textContent='Rito da Comunhão inserido. Confira a antífona ou cantos e a oração própria da celebração.';
+ }catch(e){communionStatus.textContent=e.message}finally{communionAdding=false;communionAdd.disabled=!core?.communionRite()||communionLoading||busy||!p;communionRefresh.disabled=communionLoading;communionRenderOrder()}};
 
  function refresh(){communionUI();if(!core)return;const value=select.value;select.replaceChildren(new Option('Selecione a oração',''));for(const x of core.list())select.append(new Option(x.title+(x.textAvailable?' · texto disponível':' · referência'),x.id));select.value=value;add.disabled=!value||!core.get(value).textAvailable;const link=$('missal-reference'),ref=value&&core.get(value).reference;link.hidden=!ref;if(ref)link.href=ref;else link.removeAttribute('href');formulaUI();}
  function session(){const current=ScriptoriumAutosave.identity();if(owner!==current){core?.clear();stopConnection();clearSanto();communionReset();owner=current;loadedOwner=null;revision=0;authorized.checked=false;refresh()}return current}

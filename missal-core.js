@@ -280,11 +280,20 @@ function communionSection(blocks){
 }
 const riteKinds={lord:['pai nosso'],lamb:['cordeiro','cordeiro de deus','agnus dei'],communion:['comunhao','canto de comunhao'],thanksgiving:['pos comunhao','acao de gracas','canto de acao de gracas']};
 function riteSongMatches(song,key){return !!song&&riteKinds[key]?.includes(riteNorm(song.slot||song.option))&&song.published!==false&&song.authorized!==false}
+const communionSongSlot=riteSlot+'communion';
+function isCommunionSong(b){return b?.kind==='song'&&(b.slot===communionSongSlot||typeof b.slot==='string'&&b.slot.startsWith(communionSongSlot+':'))}
+function savedCommunionSongs(blocks){
+ const at=communionSection(blocks);if(at<0)return [];
+ let end=at+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;
+ return blocks.slice(at+1,end).filter(isCommunionSong);
+}
+function communionSongIdentity(song){return [riteNorm(song?.title),riteNorm(song?.author)].join('|')}
+function communionSongId(song){const id=song?.id||String(song?.slot||'').split(':').at(3);return /^[0-9a-f-]{36}$/i.test(id||'')?id:''}
 function riteSong(song,key,r){
  if(!riteSongMatches(song,key)||!clean(song.title,160)||!clean(song.text,30000)||!clean(song.source,500))throw Error('Escolha um canto autorizado do momento litúrgico correto.');
  if((key==='lord'||key==='lamb')&&riteNorm(song.text.replace(/^\s*\d+[.\-)]\s*/gm,''))!==riteNorm(r[key]))throw Error('O texto do canto deve corresponder integralmente à oração litúrgica. Use o texto padrão ou confira o repertório.');
  const label={lord:'Pai-Nosso',lamb:'Cordeiro de Deus',communion:'Comunhão',thanksgiving:'Pós-comunhão'}[key];
- return {kind:'song',slot:riteSlot+key,title:song.title,author:song.author||'',option:label,text:song.text,source:song.source,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};
+ return {kind:'song',slot:riteSlot+key+(key==='communion'&&communionSongId(song)?':'+communionSongId(song):''),title:song.title,author:song.author||'',option:label,text:song.text,source:song.source,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};
 }
 function communionFormulary(raw,date,selected){
  if(!raw||raw.data!==date.split('-').reverse().join('/')||!Array.isArray(raw.celebracoes)||!raw.celebracoes.length||raw.celebracoes.length>12)throw Error('A fonte não confirmou a data da celebração.');
@@ -316,7 +325,17 @@ function composeCommunion(blocks,rite,opts={}){
  const antiphon=form?{kind:'text',slot:riteSlot+'communion-antiphon',title:'Antífona de Comunhão',text:form.antiphon,source:form.source,state:'pending',sourceDate:date}:null;
  const proper=form?{...body('post',[[P,form.prayer.replace(/^Oremos[.:]\s*/iu,'').replace(/\s*Amém[.!]?$/iu,'')],[A,r.amen]],'Oração depois da Comunhão'),source:form.source,sourceDate:date}:null;
  if(proper)proper.text='[PRESIDENTE] Oremos.\n\n'+proper.text;
- next.push(s.communion?riteSong(s.communion,'communion',r):antiphon||retained('communion-antiphon')||{kind:'text',slot:riteSlot+'communion-antiphon',title:'Antífona de Comunhão (se não houver canto)',text:'',source:'Formulário litúrgico da celebração · '+date,state:'pending',sourceDate:date});
+ const selectedSongs=Array.isArray(s.communion)?s.communion:s.communion?[s.communion]:[];
+ if(selectedSongs.length>20)throw Error('Selecione até 20 cantos de Comunhão.');
+ const seenTitles=new Set(),seenIds=new Set();
+ for(const song of selectedSongs){
+  const existing=song?.existing, b=existing?(old.includes(existing)&&isCommunionSong(existing)?existing:null):riteSong(song,'communion',r);
+  if(!b||!b.text.trim()||!b.source?.trim())throw Error('Canto salvo inválido. Confira a seleção.');
+  const id=communionSongId(b)||communionSongId(song),key=communionSongIdentity(b);
+  if(seenTitles.has(key)||id&&seenIds.has(id))throw Error('O mesmo canto não pode ser inserido duas vezes.');
+  seenTitles.add(key);if(id)seenIds.add(id);next.push(b);
+ }
+ if(!selectedSongs.length)next.push(antiphon||retained('communion-antiphon')||{kind:'text',slot:riteSlot+'communion-antiphon',title:'Antífona de Comunhão (se não houver canto)',text:'',source:'Formulário litúrgico da celebração · '+date,state:'pending',sourceDate:date});
  if(s.thanksgiving)next.push(riteSong(s.thanksgiving,'thanksgiving',r));
  const post=retained('post');
  next.push(proper||post||{kind:'dialogue',slot:riteSlot+'post',title:'Oração depois da Comunhão',text:'',source:'Formulário litúrgico da celebração · '+date,state:'pending',sourceDate:date});
@@ -325,5 +344,5 @@ function composeCommunion(blocks,rite,opts={}){
  return {blocks:result,selected:at+1};
 }
 
- const api={create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+ const api={create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

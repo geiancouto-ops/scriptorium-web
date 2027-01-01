@@ -63,3 +63,14 @@
 @media screen and (max-width:1000px){dialog button[aria-label^="Fechar"]{min-width:44px}#workspace button[aria-label^="Fechar"]{min-width:44px}}
 @media screen and (max-width:1000px){#workspace:has(#editor:not([hidden])) #studio-mobile-switch[data-show-save=true]{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}#studio-mobile-switch button{min-width:0}}
 @media screen and (min-width:361px) and (max-width:650px){.studio-nav-btn .nav-label{font-size:11px}}
+
+.communion-song-picker{border:1px solid var(--line);border-radius:10px;min-width:0;margin:12px 0;padding:12px}
+.communion-song-picker legend{color:var(--ink);font-weight:700;padding:0 5px}
+.communion-song-picker select{width:100%;min-width:0}
+#communion-song-add{margin-top:8px;width:100%}
+#communion-song-order{margin:10px 0 0;padding:0 0 0 1.6em;overflow-wrap:anywhere}
+#communion-song-order li{padding:10px 4px;border-top:1px solid var(--line)}
+.communion-song-title{display:block;line-height:1.4;font-weight:600}
+.communion-song-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.communion-song-controls button{min-width:44px;min-height:42px;padding:7px 10px;font-size:.92rem}
+#communion-song-message:empty,#communion-song-order:empty{display:none}
