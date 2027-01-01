@@ -166,13 +166,16 @@ function formattedReading(value,b){
  return {value,responses:r?[r]:[],tail:f&&r?{start:f.start,end:r.end}:null};
 }
 function pieces(project){
- const result=[];let number=0;
+ const result=[];let number=0,previousSection='';
+ const normalizedHeading=value=>txt(value).normalize('NFC').replace(/\s+/gu,' ').toLocaleLowerCase('pt-BR');
  const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[],protectedRanges=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains,protectedRanges})};
  for(const b of project.blocks||[]){
   if(!b||typeof b!=='object')continue;
-  if(b.kind==='section'){add('section',b.title,true);continue}
+  if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);continue}
+  const duplicate=Boolean(previousSection&&normalizedHeading(b.title)===previousSection&&!b.option);
+  previousSection='';
   if(b.option)add('option',b.option,true);
-  if(b.title)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
+  if(b.title&&!duplicate)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
   if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
   let value=txt(b.text);
   if(!value){add('pending','[Texto a inserir e conferir]');continue}
