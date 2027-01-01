@@ -140,6 +140,27 @@ function proclamationCross(value){
  const at=existing[0].length;
  return /^[✠†✝✟+]/u.test(value.slice(at))||/^[✠†✝✟+]/u.test(value)?value:value.slice(0,at)+'✠ '+value.slice(at);
 }
+// Common Brazilian Catholic reference abbreviations. No biblical text is synthesized.
+function readingProclamation(ref){
+ const raw=txt(ref).trim().replace(/^[(\[]\s*/,'');
+ if(/^Jó\.?\s*\d/iu.test(raw))return 'Leitura do Livro de Jó.';
+ const folded=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const m=folded.match(/^(?:(1|2|3)\s*|(iii|ii|i)\s+)?([a-z][a-z.\s]*?)\.?\s*(?=\d)/u);if(!m)return '';
+ const number=m[1]||({i:'1',ii:'2',iii:'3'}[m[2]])||'',key=m[3].replace(/[.\s]/g,'');
+ const ord={'1':'Primeira','2':'Segunda','3':'Terceira'},ordM={'1':'Primeiro','2':'Segundo'};
+ const books={gn:'do Gênesis',gen:'do Gênesis',genesis:'do Gênesis',ex:'do Êxodo',exodo:'do Êxodo',lv:'do Levítico',levitico:'do Levítico',nm:'dos Números',numeros:'dos Números',dt:'do Deuteronômio',deuteronomio:'do Deuteronômio',js:'de Josué',jos:'de Josué',josue:'de Josué',jz:'dos Juízes',juizes:'dos Juízes',rt:'de Rute',rute:'de Rute',esd:'de Esdras',esdras:'de Esdras',ne:'de Neemias',neemias:'de Neemias',tb:'de Tobias',tobias:'de Tobias',jt:'de Judite',judite:'de Judite',est:'de Ester',ester:'de Ester',job:'de Jó',pr:'dos Provérbios',prov:'dos Provérbios',proverbios:'dos Provérbios',ecl:'do Eclesiastes',ec:'do Eclesiastes',qo:'do Eclesiastes',coelet:'do Eclesiastes',eclesiastes:'do Eclesiastes',ct:'do Cântico dos Cânticos',cantico:'do Cântico dos Cânticos',canticodoscanticos:'do Cântico dos Cânticos',sb:'da Sabedoria',sab:'da Sabedoria',sabedoria:'da Sabedoria',eclo:'do Eclesiástico',sir:'do Eclesiástico',siracida:'do Eclesiástico',bensira:'do Eclesiástico',eclesiastico:'do Eclesiástico',lm:'das Lamentações',lamentacoes:'das Lamentações',br:'de Baruc',baruc:'de Baruc',ap:'do Apocalipse de São João',apocalipse:'do Apocalipse de São João'};
+ const prophets={is:'Isaías',isaias:'Isaías',jr:'Jeremias',jeremias:'Jeremias',ez:'Ezequiel',ezequiel:'Ezequiel',dn:'Daniel',daniel:'Daniel',os:'Oseias',oseias:'Oseias',jl:'Joel',joel:'Joel',am:'Amós',amos:'Amós',ab:'Abdias',abdias:'Abdias',jn:'Jonas',jonas:'Jonas',mq:'Miqueias',miqueias:'Miqueias',na:'Naum',naum:'Naum',hab:'Habacuc',hc:'Habacuc',habacuc:'Habacuc',sf:'Sofonias',sofonias:'Sofonias',ag:'Ageu',ageu:'Ageu',zc:'Zacarias',zacarias:'Zacarias',ml:'Malaquias',malaquias:'Malaquias'};
+ const numberedBooks={sm:'de Samuel',samuel:'de Samuel',rs:'dos Reis',reis:'dos Reis',cr:'das Crônicas',cronicas:'das Crônicas',mc:'dos Macabeus',mac:'dos Macabeus',macabeus:'dos Macabeus'};
+ const paul={rm:'aos Romanos',romanos:'aos Romanos',cor:'aos Coríntios',corintios:'aos Coríntios',gl:'aos Gálatas',galatas:'aos Gálatas',ef:'aos Efésios',efesios:'aos Efésios',fl:'aos Filipenses',fp:'aos Filipenses',filipenses:'aos Filipenses',cl:'aos Colossenses',colossenses:'aos Colossenses',ts:'aos Tessalonicenses',tessalonicenses:'aos Tessalonicenses',tm:'a Timóteo',timoteo:'a Timóteo',tt:'a Tito',tito:'a Tito',fm:'a Filêmon',flm:'a Filêmon',filemon:'a Filêmon'};
+ const catholic={pd:'São Pedro',pe:'São Pedro',pedro:'São Pedro',jo:'São João',joao:'São João'};
+ if(number){if(ordM[number]&&numberedBooks[key])return 'Leitura do '+ordM[number]+' Livro '+numberedBooks[key]+'.';if(ordM[number]&&/^(cor|corintios|ts|tessalonicenses|tm|timoteo)$/.test(key))return 'Leitura da '+ord[number]+' Carta de São Paulo '+paul[key]+'.';if(catholic[key]&&ord[number]&&(number!=='3'||key==='jo'||key==='joao'))return 'Leitura da '+ord[number]+' Carta de '+catholic[key]+'.';return '';}
+ if(books[key])return 'Leitura do Livro '+books[key]+'.';if(prophets[key])return 'Leitura do Livro do Profeta '+prophets[key]+'.';
+ if(/^(at|atos|atosdosapostolos)$/.test(key))return 'Leitura dos Atos dos Apóstolos.';
+ if(paul[key]&&!/^(cor|corintios|ts|tessalonicenses|tm|timoteo)$/.test(key))return 'Leitura da Carta de São Paulo '+paul[key]+'.';
+ if(/^(hb|hebreus)$/.test(key))return 'Leitura da Carta aos Hebreus.';if(/^(tg|tiago)$/.test(key))return 'Leitura da Carta de São Tiago.';if(/^(jd|judas)$/.test(key))return 'Leitura da Carta de São Judas.';return '';
+}
+const readingOpening=/^\s*(?:(?:L|Leitor)\s*[:.]\s*)?Leitura\s+(?:d[aeo]s?)\b/iu;
+
 function formattedReading(value,b){
  const role=readingRole(b);if(!role)return {value,responses:[]};
  const gospel=role.kind==='gospel',formula=gospel?'Palavra da Salvação.':'Palavra do Senhor.',response=gospel?'Glória a Vós, Senhor.':'Graças a Deus.';
@@ -149,6 +170,7 @@ function formattedReading(value,b){
    value='Proclamação do Evangelho de Jesus Cristo segundo ✠ '+role.author+'.\n\n'+value;
   }
  }
+ if(!gospel&&!readingOpening.test(value)&&!readingOpening.test(txt(b.title))){const opening=readingProclamation(b.ref);if(opening)value=opening+'\n\n'+value;}
  let r=terminalPhrase(value,responsePattern);
  let f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
  // Keep source formulas even if they conflict with the inferred type. Never
@@ -163,6 +185,11 @@ function formattedReading(value,b){
  }
  r=terminalPhrase(value,responsePattern);
  f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+ if(f&&r){
+  const stripLead=s=>s.trim().replace(/^[—–-]\s*/u,'').replace(/^(?:R\s*[.:]{1,2}\s*|℟\s*[:.]?\s*)/iu,'');
+  const heading='— '+stripLead(value.slice(f.start,f.end)),answer='— '+stripLead(value.slice(r.start,r.end)),body=value.slice(0,f.start).trimEnd();
+  value=[body,heading+'\n'+answer].filter(Boolean).join('\n\n');r=terminalPhrase(value,responsePattern);f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+ }
  return {value,responses:r?[r]:[],tail:f&&r?{start:f.start,end:r.end}:null};
 }
 function pieces(project){
@@ -178,7 +205,9 @@ function pieces(project){
    const moment=txt(b.option)||(/^missal-santo:/.test(b.slot||'')?'Santo':'');
    const key=moment.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
    const captions={entrada:'CANTO DE ENTRADA',abertura:'CANTO DE ABERTURA',ofertorio:'CANTO DE OFERTÓRIO',comunhao:'CANTO DE COMUNHÃO',final:'CANTO FINAL',santo:'SANTO',sanctus:'SANTO',gloria:'GLÓRIA','ato penitencial':'ATO PENITENCIAL','aclamacao ao evangelho':'ACLAMAÇÃO AO EVANGELHO','cordeiro de deus':'CORDEIRO DE DEUS'};
-   const heading=captions[key]||moment||txt(b.title)||'CANTO';
+   const normalizedTitle=txt(b.title).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
+   const patron=/^hino do(?:\(a\))? padroeir[oa](?:\(a\))?$/.test(key)||key==='hino da padroeira'||key==='hino do padroeiro'||(key==='outros'&&/^hino de nossa senhora de fatima\s*-\s*itarema$/.test(normalizedTitle));
+   const heading=patron?'HINO DO(A) PADROEIRO(A)':captions[key]||moment||txt(b.title)||'CANTO';
    add('song-heading',heading,true,'',++number);
    add('song-credit',[moment&&normalizedHeading(b.title)!==normalizedHeading(heading)&&normalizedHeading(b.title)!==normalizedHeading(moment)?txt(b.title):'',txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
   }else{
@@ -191,7 +220,7 @@ function pieces(project){
   if(b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('missal:')){
    let nextAssembly=false;
    // Suppress technical celebrant-only rubrics in the booklet, not in the saved source.
-   const celebrantOnly=s=>/^(?:Embora tenha prefácio próprio|O prefácio não pode ser substituído|O relato da instituição da Eucaristia|Segue-se, conforme as rubricas|O sacerdote, de braços abertos|De braços abertos|Estendendo as mãos|Une as mãos|Bate no peito|Ergue a patena|Ergue-se e faz|Toma o (?:cálice|pão)|Inclina-se levemente|Eleva os olhos|E, mantendo-o|Aqui se mencionam os nomes|E prossegue:)/iu.test(s);
+   const celebrantOnly=s=>/^(?:Embora tenha prefácio próprio|O prefácio não pode ser substituído|O relato da instituição da Eucaristia|Segue-se, conforme as rubricas|O sacerdote, (?:de|com os) braços abertos|De braços abertos|Estendendo as mãos|Une as mãos|Bate no peito|Ergue a patena|Ergue-se e faz|Toma o (?:cálice|pão)|Mostra (?:ao povo|o cálice|a hóstia)|Memento dos (?:vivos|mortos)|Inclina-se levemente|Eleva os olhos|E, mantendo-o|Aqui se mencionam os nomes|E prossegue:|Em seguida,? (?:diz|prossegue|continua):|Então,? (?:diz|prossegue|continua):|[“"']?Infra actionem)/iu.test(s);
    for(const group of value.split(/\r?\n\s*\r?\n/)){const a=group.match(/^\[(RUBRICA|ASSEMBLEIA|PRESIDENTE)\]\s+([\s\S]+)$/u);
     if(!a){add('dialogue',group);nextAssembly=false;continue}
     if(a[1]==='RUBRICA'){const lines=a[2].split(/\r?\n/).filter(l=>!/^\s*_{3,}\s*$/.test(l));if(lines.some(l=>/^\s*A assembleia aclama:\s*$/iu.test(l))){nextAssembly=true;const remaining=lines.filter(l=>!/^\s*A assembleia aclama:\s*$/iu.test(l)).join(' ').trim();if(remaining&&!celebrantOnly(remaining))add('rubric',remaining);continue;}const rubric=lines.join(' ').trim();if(rubric&&!celebrantOnly(rubric))add('rubric',rubric);nextAssembly=false;continue;}
