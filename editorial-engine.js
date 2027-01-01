@@ -174,16 +174,28 @@ function pieces(project){
   if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);continue}
   const duplicate=Boolean(previousSection&&normalizedHeading(b.title)===previousSection&&!b.option);
   previousSection='';
-  if(b.option)add('option',b.option,true);
-  if(b.title&&!duplicate)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
-  if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
+  if(b.kind==='song'&&project.kind!=='poesia'){
+   const moment=txt(b.option)||(/^missal-santo:/.test(b.slot||'')?'Santo':'');
+   const key=moment.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+   const captions={entrada:'CANTO DE ENTRADA',abertura:'CANTO DE ABERTURA',ofertorio:'CANTO DE OFERTÓRIO',comunhao:'CANTO DE COMUNHÃO',final:'CANTO FINAL',santo:'SANTO',sanctus:'SANTO',gloria:'GLÓRIA','ato penitencial':'ATO PENITENCIAL','aclamacao ao evangelho':'ACLAMAÇÃO AO EVANGELHO','cordeiro de deus':'CORDEIRO DE DEUS'};
+   const heading=captions[key]||moment||txt(b.title)||'CANTO';
+   add('song-heading',heading,true,'',++number);
+   add('song-credit',[moment&&normalizedHeading(b.title)!==normalizedHeading(heading)&&normalizedHeading(b.title)!==normalizedHeading(moment)?txt(b.title):'',txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
+  }else{
+   if(b.option)add('option',b.option,true);
+   if(b.title&&!duplicate)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
+   if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
+  }
   let value=txt(b.text);
   if(!value){add('pending','[Texto a inserir e conferir]');continue}
   if(b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('missal:')){
+   let nextAssembly=false;
+   // Suppress technical celebrant-only rubrics in the booklet, not in the saved source.
+   const celebrantOnly=s=>/^(?:Embora tenha prefácio próprio|O prefácio não pode ser substituído|O relato da instituição da Eucaristia|Segue-se, conforme as rubricas|O sacerdote, de braços abertos|De braços abertos|Estendendo as mãos|Une as mãos|Bate no peito|Ergue a patena|Ergue-se e faz|Toma o (?:cálice|pão)|Inclina-se levemente|Eleva os olhos|E, mantendo-o|Aqui se mencionam os nomes|E prossegue:)/iu.test(s);
    for(const group of value.split(/\r?\n\s*\r?\n/)){const a=group.match(/^\[(RUBRICA|ASSEMBLEIA|PRESIDENTE)\]\s+([\s\S]+)$/u);
-    if(!a){add('dialogue',group);continue}
-    const text=a[2].replace(/\r?\n/g,' ');
-    add(a[1]==='RUBRICA'?'rubric':a[1]==='ASSEMBLEIA'?'missal-response':'body',text);
+    if(!a){add('dialogue',group);nextAssembly=false;continue}
+    if(a[1]==='RUBRICA'){const lines=a[2].split(/\r?\n/).filter(l=>!/^\s*_{3,}\s*$/.test(l));if(lines.some(l=>/^\s*A assembleia aclama:\s*$/iu.test(l))){nextAssembly=true;const remaining=lines.filter(l=>!/^\s*A assembleia aclama:\s*$/iu.test(l)).join(' ').trim();if(remaining&&!celebrantOnly(remaining))add('rubric',remaining);continue;}const rubric=lines.join(' ').trim();if(rubric&&!celebrantOnly(rubric))add('rubric',rubric);nextAssembly=false;continue;}
+    add(a[1]==='ASSEMBLEIA'||nextAssembly?'missal-response':'body',a[2].replace(/\r?\n/g,' '));nextAssembly=false;
    }
   }else if(b.kind==='dialogue'){
    for(let s of value.split(/\r?\n/)){let match=s.match(/^([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- ]{1,24}:)\s*(.*)$/iu);if(match)add('dialogue',match[2],false,match[1]+' ');else add('dialogue',s)}
@@ -370,7 +382,7 @@ function render(project,target,options={}){
    // Prefer the next column for a whole short paragraph or stanza.
    if(currentCol.childElementCount){
     currentCol.append(whole);let height=whole.getBoundingClientRect().height;whole.remove();
-    if(height<=currentCol.clientHeight*.38&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option')){advance();continue}
+    if(height<=currentCol.clientHeight*.38&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit')){advance();continue}
    }
    const chars=Array.from(rest);let low=1,high=chars.length,best=0;
    while(low<=high){let mid=(low+high)>>1, trial=makePiece(p,chars.slice(0,mid).join(''),continuation,offset);

@@ -28,5 +28,163 @@
   function block(id,kind){const r=get(id);if(!r.textAvailable)throw Error('Importe o texto autorizado antes de inserir.');return {kind:'dialogue',slot:'missal:'+r.id,title:r.title,text:kind==='primeira'&&r.firstCommunionText?r.firstCommunionText:r.text,source:'Missal CNBB 2023 · '+r.source,state:'pending'};}
   return Object.freeze({list,get,block,importFile,clear:()=>{texts.clear()}});
  }
- const api={create,EDITION,LANGUAGE,MAX};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+ // Use only a selected, authorized, existing repository entry; never generate song text.
+function songMatchesSanctus(song){
+ const slot=String(song?.slot||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+ return /^(santo|sanctus)(?:\s*\(\s*(santo|sanctus)\s*\))?$/.test(slot)&&song.published!==false&&song.authorized!==false;
+}
+function sanctusAnchor(block){
+ if(!block||block.kind!=='dialogue'||!/^missal:[a-z0-9-]+$/.test(block.slot||'')||typeof block.text!=='string')return null;
+ const groups=block.text.split(/(\r?\n\s*\r?\n)/);const matches=[];
+ for(let i=0;i<groups.length;i+=2){
+  if(/^\s*\[ASSEMBLEIA\]\s+Santo\s*[,;.!…]?\s+Santo\s*[,;.!…]?\s+Santo\b/iu.test(groups[i]))matches.push(i);
+ }
+ if(matches.length!==1)return null;
+ const i=matches[0],before=groups.slice(0,i).join('').trimEnd(),after=groups.slice(i+1).join('').trimStart();
+ if(!before||!after)return null;
+ return {before,after};
+}
+function sanctusSong(song,id){
+ if(!songMatchesSanctus(song)||typeof song.text!=='string'||!song.text.trim()||song.text.length>30000||typeof song.title!=='string'||!song.title.trim()||typeof song.source!=='string'||!song.source.trim())throw Error('Escolha um canto do Santo disponível e autorizado no repertório.');
+ return {kind:'song',slot:'missal-santo:'+id,title:song.title,author:song.author||'',text:song.text,source:song.source,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};
+}
+function splitSanctus(block,song){
+ const anchor=sanctusAnchor(block);if(!anchor)throw Error('Não foi possível identificar somente uma aclamação do Santo na oração. O texto original foi preservado.');
+ const id=block.slot.slice(7),middle=sanctusSong(song,id);
+ return [{...block,slot:block.slot+':antes-santo',text:anchor.before,state:'pending'},middle,{...block,slot:block.slot+':depois-santo',title:'',option:'',author:'',ref:'',text:anchor.after,state:'pending'}];
+}
+function changeSanctus(blocks,section,song){
+ if(!Array.isArray(blocks)||!Number.isInteger(section)||blocks[section]?.kind!=='section')throw Error('Abra uma Liturgia Eucarística.');
+ let end=section+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;
+ const segment=blocks.slice(section+1,end),existing=segment.map((b,i)=>({b,i:section+1+i})).filter(x=>x.b.kind==='song'&&/^missal-santo:[a-z0-9-]+$/.test(x.b.slot||''));
+ if(segment.some(b=>b.kind==='song'&&!/^missal-santo:/.test(b.slot||'')&&songMatchesSanctus({slot:b.slot||b.option})))throw Error('Já existe um canto do Santo nesta seção. Remova a duplicação antes de continuar.');
+ if(existing.length>1)throw Error('Mais de um canto do Santo encontrado. Confira a estrutura.');
+ const next=blocks.slice();let at;
+ if(existing.length===1){
+  const x=existing[0];at=x.i;const id=x.b.slot.slice(13);
+  if(!id||blocks[at-1]?.slot!=='missal:'+id+':antes-santo'||blocks[at+1]?.slot!=='missal:'+id+':depois-santo')throw Error('O canto está fora da sequência original. Confira a estrutura antes de trocar.');
+  next[at]=sanctusSong(song,id);
+ }else{
+  const original=segment.map((b,i)=>({b,i:section+1+i})).filter(x=>x.b.kind==='dialogue'&&/^missal:[a-z0-9-]+$/.test(x.b.slot||''));
+  if(original.length!==1)throw Error('Insira uma única oração eucarística do catálogo primeiro.');
+  const x=original[0];at=x.i+1;next.splice(x.i,1,...splitSanctus(x.b,song));
+ }
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:at};
+}
+
+// Select only alternatives present verbatim in the authorized imported prayer.
+// Fail closed if structure is not recognized; never invent a missing text.
+function firstCommunionFormula(block,temporal,acclamation,kind='primeira'){
+ if(!block||block.kind!=='dialogue'||!/^missal:oe-(i|ii|iii|v)(?::depois-santo)?$/.test(block.slot||''))throw Error('Oração não reconhecida para selecionar fórmulas.');
+ const id=block.slot.match(/^missal:(oe-[iv]+)/)[1];let a=block.text.split(/\r?\n\s*\r?\n/);
+ function unique(test,name){const found=a.map((g,i)=>test(g)?i:-1).filter(i=>i>=0);if(found.length!==1)throw Error('Não foi possível conferir '+name+' neste texto. Nada foi alterado.');return found[0]}
+ const rub=g=>/^\[RUBRICA\]/.test(g||''),pres=g=>/^\[PRESIDENTE\]/.test(g||''),assembly=g=>/^\[ASSEMBLEIA\]/.test(g||'');
+ const first=g=>rub(g)&&/Na Missa com Primeira Comunhão Eucarística/i.test(g);
+ // For other models select only the ritual intercession explicitly present in the full source.
+ if(kind!=='primeira'&&id!=='oe-v'){
+  const ritual=['batismo','crisma','matrimonio'].includes(kind)?kind:null;
+  const ritualRx={batismo:/Na Missa com Batismo/i,crisma:/Na Missa com Crisma/i,matrimonio:/Na Missa com Matrimônio/i};
+  if(id==='oe-i'){
+   const general=unique(g=>pres(g)&&/^\[PRESIDENTE\]\s+CP Aceitai, ó Pai, com bondade,/i.test(g),'a oblação geral');
+   const finish=unique(g=>rub(g)&&/Estendendo as mãos sobre as oferendas, diz:/i.test(g),'o final das oblações próprias');
+   const variantsStart=general+3;
+   if(!rub(a[general+1])||!pres(a[general+2])||!rub(a[variantsStart])||finish<=variantsStart)throw Error('Oblações específicas não reconhecidas.');
+   let chosen=general;
+   if(ritual){const q=a.slice(variantsStart,finish).findIndex(g=>rub(g)&&ritualRx[ritual].test(g));if(q<0)throw Error('Fórmula sacramental ausente no arquivo.');chosen=variantsStart+q+1;}
+   else if(temporal==='easter'){if(!/Vigília Pascal/i.test(a[variantsStart]))throw Error('Fórmula pascal ausente.');chosen=variantsStart+1;}
+   if(!pres(a[chosen])||!rub(a[chosen+1])||!pres(a[chosen+2]))throw Error('Oblação selecionada incompleta.');
+   const selected=a.slice(chosen,chosen+3);if(chosen!==general)selected[0]=selected[0].replace(/^\[PRESIDENTE\]\s*/,'[PRESIDENTE] CP ');
+   a.splice(general,finish-general,...selected);
+  }else if(id==='oe-ii'){
+   const start=unique(g=>rub(g)&&/_{3,}\s*Na Missa com Batismo/i.test(g),'o início das intercessões ritualizadas');
+   const end=unique(g=>rub(g)&&/^\[RUBRICA\]\s+_{3,}\s*$/.test(g)&&a.indexOf(g)>start,'o final das intercessões ritualizadas');
+   if(end<=start||!pres(a[end+1]))throw Error('Intercessões específicas não reconhecidas.');
+   let selected=[];if(ritual){const i=a.slice(start,end).findIndex(g=>rub(g)&&ritualRx[ritual].test(g));if(i<0)throw Error('Fórmula sacramental ausente no arquivo.');const j=start+i;if(!pres(a[j+1])||!rub(a[j+2])||!pres(a[j+3])&&!assembly(a[j+3]))throw Error('Intercessão específica incompleta.');selected=a.slice(j+1,j+4);}
+   a.splice(start,end-start+1,'[RUBRICA] ______________________________',...selected);
+  }else if(id==='oe-iii'){
+   const base=unique(g=>pres(g)&&/^\[PRESIDENTE\]\s+\*Atendei propício/i.test(g),'a intercessão geral');
+   const start=base+3;if(!rub(a[base+1])||!assembly(a[base+2])||!rub(a[start])||!/^\[RUBRICA\]\s+_{3,}\s*$/.test(a[start]))throw Error('Intercessão geral não reconhecida.');
+   const end=a.findIndex((g,i)=>i>start&&rub(g)&&/^\[RUBRICA\]\s+_{3,}\s*$/.test(g));if(end<0||!pres(a[end+1]))throw Error('Final das intercessões específicas não reconhecido.');
+   let selected=a.slice(base,base+3);selected[0]=selected[0].replace(/^\[PRESIDENTE\]\s+\*/,'[PRESIDENTE] ');
+   if(ritual){const q=a.slice(start,end).findIndex(g=>rub(g)&&ritualRx[ritual].test(g));if(q<0)throw Error('Fórmula sacramental ausente no arquivo.');const j=start+q;if(!pres(a[j+1])||!rub(a[j+2])||(!pres(a[j+3])&&!assembly(a[j+3])))throw Error('Intercessão específica incompleta.');selected=a.slice(j+1,j+4);}
+   a.splice(base,end-base+1,...selected);
+   const funeral=a.findIndex(g=>rub(g)&&/Nas Missas pelos fiéis defuntos/i.test(g));if(funeral>=0){if(!rub(a[funeral-1])||!assembly(a[funeral-2]))throw Error('Final alternativo não reconhecido.');a.splice(funeral-1);}
+  }
+ }
+ const labels=[
+ ['sunday',/Domingos/i],['christmas',/Natal do Senhor.*Oitava/i],['epiphany',/Epifania do Senhor/i],
+ ['holy-thursday',/Quinta-feira Santa/i],['easter',/Vigília Pascal.*Domingo da Páscoa/i],
+ ['ascension',/Ascensão do Senhor/i],['pentecost',/Pentecostes/i]
+ ];
+ if(id==='oe-i'||id==='oe-ii'){
+  if(!['ordinary',...labels.map(x=>x[0])].includes(temporal))throw Error('Escolha a fórmula própria da data, ou confirme que não há fórmula própria.');
+  const marker=unique(g=>rub(g)&&(id==='oe-i'?/COMUNICANTES PRÓPRIOS/i.test(g):/Domingos \(exceto quando houver outro texto próprio/i.test(g)),'as fórmulas da data');
+  const end=unique(g=>rub(g)&&(id==='oe-i'?/_{3,}\s*O sacerdote, com os braços abertos, continua:/i.test(g):/^\[RUBRICA\]\s+_{3,}\s*$/.test(g)&&a.indexOf(g)>marker),'o final das fórmulas da data');
+  if(end<=marker||!pres(a[marker+1]))throw Error('Fórmulas da data não reconhecidas.');
+  const choices=new Map();for(let i=marker;i<end;i+=2){
+   if(!rub(a[i])||!pres(a[i+1]))throw Error('Alternativa litúrgica não reconhecida.');
+   const key=labels.find(([,r])=>r.test(a[i]))?.[0];if(!key||choices.has(key))throw Error('Alternativa da data ambígua.');
+   choices.set(key,a[i+1]);
+  }
+  const mandatory=labels.filter(([k])=>id==='oe-ii'||k!=='holy-thursday').map(([k])=>k);
+  if(choices.size!==mandatory.length||mandatory.some(k=>!choices.has(k)))throw Error('A lista de fórmulas do documento difere da versão revisada.');
+  if(temporal!=='ordinary'&&!choices.has(temporal))throw Error('A fórmula própria solicitada não está neste arquivo. Confira o Missal.');
+  if(id==='oe-i'){
+   const base=unique(g=>pres(g)&&/^\[PRESIDENTE\]\s+2C Em comunhão com toda a Igreja/i.test(g),'o comunicante geral');
+   if(base>=marker||(a[base].match(/\*/g)||[]).length!==1)throw Error('Comunicante geral não reconhecido.');
+   if(temporal!=='ordinary'){
+    const choice=choices.get(temporal);if(!/\*\s*$/.test(choice))throw Error('Comunicante próprio incompleto.');
+    a[base]=choice.replace(/^\[PRESIDENTE\]\s*/,'[PRESIDENTE] 2C ').replace(/\s*\*\s*$/,'')+'\n'+a[base].split('*')[1].trimStart();
+   }else a[base]=a[base].replace(/\*\s*/,'');
+   a.splice(marker,end-marker+1,a[end].replace(/^\[RUBRICA\]\s+_{3,}\s*/,'[RUBRICA] '));
+   const bat=a.findIndex(g=>rub(g)&&/Na Missa com Batismo/i.test(g));
+   if(bat>=0){if(!pres(a[bat+1])||!rub(a[bat+2])||!pres(a[bat+3])||!rub(a[bat+4])||!/Infra actionem/i.test(a[bat+4]))throw Error('Alternativa de Batismo não reconhecida.');if(kind==='batismo'){const prev=bat-5;if(prev<0||!pres(a[prev])||!rub(a[prev+1])||!pres(a[prev+2])||!rub(a[prev+3])||!assembly(a[prev+4]))throw Error('Memento do Batismo não reconhecido.');a.splice(prev,9,...a.slice(bat+1,bat+4),a[prev+3],a[prev+4]);}else a.splice(bat,4);}
+  }else{
+   const base=unique(g=>pres(g)&&/^\[PRESIDENTE\]\s+1C Lembrai-vos, ó Pai,/i.test(g)&&g.includes(';*'),'a intercessão geral');
+   if(base>=marker)throw Error('Intercessão geral fora da sequência.');
+   const suffix=a[base].split(';*');if(suffix.length!==2)throw Error('Intercessão geral ambígua.');
+   if(temporal!=='ordinary'){
+    const choice=choices.get(temporal);if(!/;\s*$/.test(choice))throw Error('Intercessão própria incompleta.');
+    a[base]=choice.replace(/^\[PRESIDENTE\]\s*/,'[PRESIDENTE] 1C ')+'\n'+suffix[1].trimStart();
+   }else a[base]=suffix[0]+';'+suffix[1];
+   a.splice(marker,end-marker+1);
+  }
+ }
+ if(id!=='oe-v'){
+  if(kind==='primeira'){const f=unique(first,'a fórmula de Primeira Comunhão');if(!pres(a[f+1]))throw Error('Fórmula de Primeira Comunhão incompleta.');a.splice(f,1);}
+  const start=unique(g=>pres(g)&&/^\[PRESIDENTE\]\s+Mistério da fé!\s*$/i.test(g),'a aclamação');
+  if(!['1','2','3'].includes(String(acclamation)))throw Error('Escolha uma única aclamação após a consagração.');
+  if(!rub(a[start+1])||!assembly(a[start+2])||!rub(a[start+3])||!/^\[RUBRICA\]\s+Ou:/i.test(a[start+3])||!pres(a[start+4])||!rub(a[start+5])||!assembly(a[start+6])||!rub(a[start+7])||!/^\[RUBRICA\]\s+Ou:/i.test(a[start+7])||!pres(a[start+8])||!rub(a[start+9])||!assembly(a[start+10]))throw Error('As três aclamações não foram reconhecidas. O texto foi preservado.');
+  const choice=[start,start+4,start+8][Number(acclamation)-1];a.splice(start,11,...a.slice(choice,choice+3));
+ }
+ return {...block,text:a.join('\n\n'),state:'pending'};
+}
+
+// Classify the selected celebration (metadata only), never the reading text.
+function temporalFromCelebration(date,celebration){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||!celebration||typeof celebration.title!=='string')return null;
+ const instant=new Date(date+'T00:00:00Z');if(!Number.isFinite(+instant)||instant.toISOString().slice(0,10)!==date)return null;
+ const n=celebration.title.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+ if(!n)return null;
+ // Distinguish a feast from weekdays preceding/following it.
+ const relative=/\b(?:apos|depois|antes|seguinte|pos)\b/.test(n);
+ const y=instant.getUTCFullYear(),month=instant.getUTCMonth()+1,day=instant.getUTCDate();
+ if(!relative&&/(?:^|[·:–-]\s*|\bsolenidade\s+d[aeo]\s+)epifania\s+do\s+senhor\b/.test(n))return 'epiphany';
+ if(!relative&&/(?:^|[·:–-]\s*|\bsolenidade\s+d[aeo]\s+)ascensao\s+do\s+senhor\b/.test(n))return 'ascension';
+ if(!relative&&/(?:^|[·:–-]\s*|\bdomingo\s+de\s+|\bsolenidade\s+d[aeo]\s+)pentecostes\b/.test(n))return 'pentecost';
+ if(/ceia do senhor|missa vespertina da ceia/.test(n))return 'holy-thursday';
+ if(/quinta.feira santa|missa crismal|s[áa]bado santo/.test(n)&&!/vigilia pascal/.test(n))return null;
+ if(/vigilia pascal/.test(n))return 'easter';
+ // Gregorian computus: Easter Sunday through the Second Sunday of Easter.
+ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),em=Math.floor((h+l-7*m+114)/31),ed=(h+l-7*m+114)%31+1;
+ const easter=Date.UTC(y,em-1,ed),delta=(+instant-easter)/86400000;
+ if(delta>=0&&delta<=7)return 'easter';
+ if((month===12&&day>=25)||(month===1&&day===1)||(!relative&&/natal do senhor|vigilia do natal/.test(n)))return 'christmas';
+ // A title like weekday of Christmas or after Epiphany is not the solemnity itself.
+ if(instant.getUTCDay()===0)return 'sunday';
+ return 'ordinary';
+}
+
+ const api={create,EDITION,LANGUAGE,MAX,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
