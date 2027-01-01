@@ -246,8 +246,12 @@ function liturgicalDateLine(project){
  if(color)line+=(line.includes(' | ')?' • ':' | • ')+'Cor Litúrgica '+color.charAt(0).toUpperCase()+color.slice(1);
  return line;
 }
-function intro(project,title){
+function intro(project,title,editorialStyle){
  const wrap=node('div','se-piece se-intro');
+ if(project.kind!=='poesia'&&editorialStyle==='classico'){
+  wrap.classList.add('se-tile-frame');
+  const art=node('img','se-tile-frame-art');art.alt='';art.setAttribute('aria-hidden','true');art.src='azulejos-dourado-74fc7829d955.svg';wrap.append(art);
+ }
  const crest=image(project.crest||project.brasao,'se-intro-crest','Brasão');if(crest)wrap.append(crest);
  wrap.append(node('h1','',title));
  const parish=txt(project.parish),dateLine=liturgicalDateLine(project);
@@ -337,7 +341,7 @@ function render(project,target,options={}){
  function testElements(elements){for(let el of elements)currentCol.append(el);const pass=fits();for(let el of elements)el.remove();return pass}
  const data=pieces(project);
  newPage();
- const heading=intro(project,title);
+ const heading=intro(project,title,editorialStyle);
  if(format!=='a5'&&columns>1){sheet.classList.add('se-wide-intro');sheet.insertBefore(heading,sheet.querySelector('.se-main'));const art=heading.querySelector('.se-intro-art');if(art&&format==='folheto'){const panel=node('div','se-column-art');panel.append(art);if(!tryAdd(panel))throw new Error('A ilustração não cabe na primeira coluna.')}if(currentCol.clientHeight<120)throw new Error('Cabeçalho demasiado alto. Reduza o título ou a arte.');}
  else if(!tryAdd(heading))throw new Error('O cabeçalho excede o espaço da página.');
  // Keeps section/title/reference sequences together with at least two lines
