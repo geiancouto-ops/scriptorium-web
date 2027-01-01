@@ -78,3 +78,5 @@
 .se-classico.se-wide-intro .se-intro.se-tile-frame .se-intro-crest{position:static;inset:auto}
 .se-classico.se-wide-intro .se-intro.se-tile-frame{padding:9mm 8%}
 .se-classico .se-intro.se-tile-frame .se-intro-rule{margin-top:2mm}
+
+.se-piece.se-missal-response{font-weight:700;text-align:left;color:var(--ink)}

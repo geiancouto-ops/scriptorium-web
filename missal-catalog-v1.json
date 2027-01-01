@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "edition": "CNBB-2023-3",
+  "language": "pt-BR",
+  "description": "Índice de consulta; não inclui textos integrais. As escolhas litúrgicas requerem conferência no Missal e com o celebrante.",
+  "sources": [
+    {
+      "name": "CNBB — lançamento da tradução brasileira",
+      "url": "https://www.cnbb.org.br/cnbb-lanca-traducao-brasileira-da-terceira-edicao-tipica-do-missal-romano/"
+    },
+    {
+      "name": "Edições CNBB — edição oficial",
+      "url": "https://www.edicoescnbb.com.br/missal-romano-traducao-da-3-edicao-tipica"
+    },
+    {
+      "name": "Índice de consulta independente (conferir com Missal)",
+      "url": "https://www.cantemosamissa.com/oracoes_eucaristicas.php"
+    },
+    {
+      "name": "Hoje é dia de Liturgia — consulta independente, edição indicada 2023, não homologada",
+      "url": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    }
+  ],
+  "items": [
+    {
+      "id": "oe-i",
+      "title": "Oração Eucarística I",
+      "category": "Principais",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/2023/10/15/oracao-eucaristica-i-nova-edicao-2023/"
+    },
+    {
+      "id": "oe-ii",
+      "title": "Oração Eucarística II",
+      "category": "Principais",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/2023/10/08/oracao-eucaristica-ii-nova-edicao-2023/"
+    },
+    {
+      "id": "oe-iii",
+      "title": "Oração Eucarística III",
+      "category": "Principais",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/2023/10/12/oracao-eucaristica-iii-nova-edicao-2023/"
+    },
+    {
+      "id": "oe-iv",
+      "title": "Oração Eucarística IV",
+      "category": "Principais",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/2023/10/29/oracao-eucaristica-iv-nova-edicao-2023/"
+    },
+    {
+      "id": "oe-v",
+      "title": "Oração Eucarística V",
+      "category": "Principais",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/2023/11/05/oracao-eucaristica-v-nova-edicao-2023/"
+    },
+    {
+      "id": "reconciliacao-i",
+      "title": "Oração Eucarística da Reconciliação I",
+      "category": "Reconciliação",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "reconciliacao-ii",
+      "title": "Oração Eucarística da Reconciliação II",
+      "category": "Reconciliação",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "circunstancias-i",
+      "title": "Oração Eucarística para Diversas Circunstâncias I",
+      "category": "Diversas circunstâncias",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "circunstancias-ii",
+      "title": "Oração Eucarística para Diversas Circunstâncias II",
+      "category": "Diversas circunstâncias",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/2024/05/26/oracao-eucaristica-d2-para-diversas-circunstancias-2/"
+    },
+    {
+      "id": "circunstancias-iii",
+      "title": "Oração Eucarística para Diversas Circunstâncias III",
+      "category": "Diversas circunstâncias",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "circunstancias-iv",
+      "title": "Oração Eucarística para Diversas Circunstâncias IV",
+      "category": "Diversas circunstâncias",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "criancas-i",
+      "title": "Oração Eucarística para Missas com Crianças I",
+      "category": "Missas com crianças",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "criancas-ii",
+      "title": "Oração Eucarística para Missas com Crianças II",
+      "category": "Missas com crianças",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    },
+    {
+      "id": "criancas-iii",
+      "title": "Oração Eucarística para Missas com Crianças III",
+      "category": "Missas com crianças",
+      "textAvailable": false,
+      "reference": "https://hojeediadeliturgia.wordpress.com/category/rito-da-missa/03-liturgia-eucaristica/oracoes-eucaristicas-03-liturgia-eucaristica/oracoes-eucaristicas-nova-edicao-2023/"
+    }
+  ]
+}

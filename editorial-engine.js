@@ -179,7 +179,13 @@ function pieces(project){
   if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
   let value=txt(b.text);
   if(!value){add('pending','[Texto a inserir e conferir]');continue}
-  if(b.kind==='dialogue'){
+  if(b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('missal:')){
+   for(const group of value.split(/\r?\n\s*\r?\n/)){const a=group.match(/^\[(RUBRICA|ASSEMBLEIA|PRESIDENTE)\]\s+([\s\S]+)$/u);
+    if(!a){add('dialogue',group);continue}
+    const text=a[2].replace(/\r?\n/g,' ');
+    add(a[1]==='RUBRICA'?'rubric':a[1]==='ASSEMBLEIA'?'missal-response':'body',text);
+   }
+  }else if(b.kind==='dialogue'){
    for(let s of value.split(/\r?\n/)){let match=s.match(/^([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- ]{1,24}:)\s*(.*)$/iu);if(match)add('dialogue',match[2],false,match[1]+' ');else add('dialogue',s)}
   }else if(b.kind==='reading'||b.kind==='song'){
    const formatted=project.kind!=='poesia'&&b.kind==='reading'?formattedReading(value,b):{value,responses:[]};
