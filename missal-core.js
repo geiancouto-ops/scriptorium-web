@@ -344,5 +344,48 @@ function composeCommunion(blocks,rite,opts={}){
  return {blocks:result,selected:at+1};
 }
 
- const api={create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+function eucharisticSequence(blocks){
+ const fail=s=>({blocks,changed:false,errors:[s]}),ok=(next=blocks)=>({blocks:next,changed:next!==blocks,errors:[]});
+ const type=b=>{const q=/^missal:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)(?::(antes-santo|depois-santo))?$/.exec(b?.slot||'');if(q&&b.kind==='dialogue')return {id:q[1],part:q[2]||'whole'};const s=/^missal-santo:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)$/.exec(b?.slot||'');return s&&b.kind==='song'?{id:s[1],part:'santo'}:null};
+ const prayers=blocks.map((b,i)=>({b,i,t:type(b)})).filter(x=>x.t);
+ const rites=blocks.map((b,i)=>({b,i})).filter(x=>typeof x.b.slot==='string'&&x.b.slot.startsWith('missal:communion:'));
+ if(!prayers.length&&!rites.length)return ok();
+ const l=blocks.map((b,i)=>b.kind==='section'&&riteNorm(b.title)==='liturgia eucaristica'?i:-1).filter(i=>i>=0);
+ const c=blocks.map((b,i)=>b.kind==='section'&&/^rito (?:da|de) comunhao$/.test(riteNorm(b.title))?i:-1).filter(i=>i>=0);
+ if(prayers.length&&l.length!==1||c.length>1||rites.length&&c.length!==1)return fail('Confira os títulos das seções Liturgia Eucarística e Rito da Comunhão.');
+ if(l.length===1&&c.length===1&&l[0]>=c[0])return fail('Rito da Comunhão deve vir depois da Liturgia Eucarística.');
+ const endOf=i=>{let j=i+1;while(j<blocks.length&&blocks[j].kind!=='section')j++;return j};
+ if(rites.length&&rites.some(x=>x.i<=c[0]||x.i>=endOf(c[0])))return fail('Há partes do Rito da Comunhão fora da seção correspondente.');
+ if(!prayers.length)return ok();
+ const inside=x=>x.i>l[0]&&x.i<endOf(l[0]);
+ if(prayers.length===1&&prayers[0].t.part==='whole'&&inside(prayers[0])&&prayers[0].b.text?.trim())return ok();
+ const ids=new Set(prayers.map(x=>x.t.id)),before=prayers.find(x=>x.t.part==='antes-santo'),song=prayers.find(x=>x.t.part==='santo'),after=prayers.find(x=>x.t.part==='depois-santo');
+ if(prayers.length!==3||ids.size!==1||!before||!song||!after||prayers.some(x=>!x.b.text?.trim()))return fail('Oração Eucarística incompleta ou duplicada. Confira e reinsira a oração inteira da biblioteca antes de imprimir.');
+ if(!inside(before)||!inside(song)||song.i!==before.i+1)return fail('Prefácio e Santo estão fora da sequência. Confira a Liturgia Eucarística.');
+ if(after.i===song.i+1)return ok();
+ // The one unambiguous repair: move the existing continuation, not its text.
+ const next=blocks.slice();next.splice(after.i,1);next.splice(next.indexOf(song.b)+1,0,after.b);
+ return ok(next);
+}
+
+// Restore exactly a missing/empty continuation from the selected authorized
+// prayer while retaining the existing preface, Santo, and unrelated blocks.
+function restoreMissingSanctusContinuation(blocks,block){
+ const id=/^missal:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)$/.exec(block?.slot||'')?.[1];
+ if(!id)return null;
+ const managed=blocks.filter(b=>/^missal:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+(?::(?:antes-santo|depois-santo))?$/.test(b.slot||'')||/^missal-santo:/.test(b.slot||''));
+ const before=managed.filter(b=>b.slot==='missal:'+id+':antes-santo'&&b.kind==='dialogue'&&b.text?.trim());
+ const songs=managed.filter(b=>b.slot==='missal-santo:'+id&&b.kind==='song'&&b.text?.trim());
+ const after=managed.filter(b=>b.slot==='missal:'+id+':depois-santo'&&b.kind==='dialogue');
+ if(before.length!==1||songs.length!==1||after.length>1||after.some(b=>b.text?.trim())||managed.length!==2+after.length)return null;
+ const anchor=sanctusAnchor(block);if(!anchor)return null;
+ const next=blocks.filter(b=>!after.includes(b)),at=next.indexOf(songs[0])+1;
+ if(next[at-2]!==before[0])return null;
+ const recovered={...block,slot:block.slot+':depois-santo',title:'',option:'',author:'',ref:'',text:anchor.after,state:'pending'};
+ next.splice(at,0,recovered);
+ const check=eucharisticSequence(next);if(check.errors.length||check.changed||next.length>300||JSON.stringify(next).length>750000)return null;
+ return {blocks:next,selected:at};
+}
+
+ const api={eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

@@ -83,4 +83,4 @@
 
 .se-piece.se-song-heading{color:var(--accent);text-transform:uppercase;text-align:left;font-size:calc(var(--body) + .2pt);font-weight:700;font-style:normal;line-height:1.22;margin:2mm 0 0;padding:0;white-space:pre-line}.se-piece.se-song-credit{color:var(--ink);text-align:left;font-size:calc(var(--body) - 1.2pt);line-height:1.18;font-style:normal;padding:.2mm 0 1.2mm;margin:0}.se-ed-folheto .se-song-heading .se-number{display:inline-block}
 
-.se-piece.se-song{text-align:left}.se-piece.se-song-credit{border-bottom:.65pt solid var(--accent);padding:.2mm 0 .8mm;margin:0 0 1mm}
+.se-piece.se-song{text-align:left}.se-piece.se-song-credit{border-bottom:.65pt solid var(--accent);padding:.2mm 0 .8mm;margin:0 0 2mm}

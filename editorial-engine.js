@@ -234,14 +234,14 @@ function pieces(project){
    const ranges=[...refrainMarks(value,b),...formatted.responses].sort((a,b)=>a.start-b.start),refrains=[];
    for(const range of ranges){const previous=refrains[refrains.length-1];if(previous&&range.start<=previous.end)previous.end=Math.max(previous.end,range.end);else refrains.push({...range})}
    const marks=b.kind==='reading'?verseMarks(value,b.ref).filter(v=>!refrains.some(r=>v.start<r.end&&v.end>r.start)):[];
-   const paragraphs=value.split(/\r?\n\s*\r?\n/);let cursor=0;
+   const paragraphs=value.split(/\r?\n\s*\r?\n/);if(formatted.tail&&paragraphs.length>1){const last=paragraphs.pop(),prior=paragraphs.pop();const lastAt=value.lastIndexOf(last),priorAt=value.lastIndexOf(prior,lastAt-prior.length);if(priorAt>=0&&lastAt>=formatted.tail.start-4&&lastAt<=formatted.tail.start+4)paragraphs.push(value.slice(priorAt));else paragraphs.push(prior,last)}let cursor=0;
    for(const raw of paragraphs){
     const part=txt(raw),at=value.indexOf(raw,cursor);cursor=at+raw.length;if(!part)continue;
     const offset=at+raw.indexOf(part),end=offset+part.length;
     const spans=marks.filter(v=>v.start>=offset&&v.end<=end).map(v=>({start:v.start-offset,end:v.end-offset,keepUntil:Math.min(end,v.keepUntil)-offset}));
     const bold=refrains.filter(r=>r.start<end&&r.end>offset).map(r=>({start:Math.max(offset,r.start)-offset,end:Math.min(end,r.end)-offset}));
     const tail=formatted.tail;
-    const protectedRanges=tail&&tail.start>=offset&&tail.end<=end?[{start:tail.start-offset,keepUntil:tail.end-offset}]:[];
+    const protectedRanges=[];if(tail&&tail.start>=offset&&tail.end<=end){const local=tail.start-offset,words=[...part.slice(0,local).matchAll(/\S+/gu)];const start=words.length?words[Math.max(0,words.length-12)].index:local;protectedRanges.push({start,keepUntil:tail.end-offset});}
     add(b.kind,part,false,'',0,spans,bold,protectedRanges);
    }
   }else if(b.kind==='poem'){
@@ -396,10 +396,10 @@ function render(project,target,options={}){
  else if(!tryAdd(heading))throw new Error('O cabeçalho excede o espaço da página.');
  // Keeps section/title/reference sequences together with at least two lines
  // of the next paragraph. Whole stanzas and paragraphs stay together if possible.
- function bodySample(p){
+ function bodySample(p,chain=[]){
   let sample=makePiece(p,p.text);
   currentCol.append(sample);
-  const style=getComputedStyle(sample), line=parseFloat(style.lineHeight);
+  const style=getComputedStyle(sample), line=parseFloat(style.lineHeight);if(p.type==='song'){const measure=e=>{const s=getComputedStyle(e);return e.getBoundingClientRect().height+parseFloat(s.marginTop||0)+parseFloat(s.marginBottom||0)};let required=measure(sample);for(const header of chain){currentCol.append(header);required+=measure(header);header.remove()}if(required<=currentCol.clientHeight+1){sample.remove();return sample;}}
   sample.style.maxHeight=(line*2+parseFloat(style.paddingBottom||0))+'px';
   sample.style.overflow='hidden';sample.remove();return sample;
  }
@@ -411,7 +411,7 @@ function render(project,target,options={}){
    // Prefer the next column for a whole short paragraph or stanza.
    if(currentCol.childElementCount){
     currentCol.append(whole);let height=whole.getBoundingClientRect().height;whole.remove();
-    if(height<=currentCol.clientHeight*.38&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit')){advance();continue}
+    if(height<=(p.type==='song'?currentCol.clientHeight:currentCol.clientHeight*.38)&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit')){advance();continue}
    }
    const chars=Array.from(rest);let low=1,high=chars.length,best=0;
    while(low<=high){let mid=(low+high)>>1, trial=makePiece(p,chars.slice(0,mid).join(''),continuation,offset);
@@ -422,7 +422,7 @@ function render(project,target,options={}){
    // cutting the label itself. Work in UTF-16 offsets (DOM string indexes).
    let cut=chars.slice(0,best).join('').length;
    if(p.type==='reading'&&cut<rest.length){
-    for(const v of [...(p.verses||[]),...(p.protectedRanges||[])])if(v.start-offset<cut&&v.keepUntil-offset>cut&&v.start>=offset){cut=v.start-offset;}
+    let previous;do{previous=cut;for(const v of [...(p.verses||[]),...(p.protectedRanges||[])])if(v.start-offset<cut&&v.keepUntil-offset>cut&&v.start>=offset){cut=v.start-offset;}}while(cut!==previous);
     if(cut===0){if(currentCol.childElementCount){advance();continue}throw Error('Versículo longo demais para esta coluna.')}
    }
    let fragment=makePiece(p,rest.slice(0,cut).trimEnd(),continuation,offset);
@@ -435,7 +435,7 @@ function render(project,target,options={}){
    if(!p.keep){split(p);continue}
    let j=i,chain=[];
    while(j<data.length&&data[j].keep){chain.push(makePiece(data[j],data[j].text));j++}
-   const probe=chain.slice();if(j<data.length)probe.push(bodySample(data[j]));
+   const probe=chain.slice();if(j<data.length)probe.push(bodySample(data[j],chain));
    if(!testElements(probe)&&currentCol.childElementCount)advance();
    if(!testElements(probe))warnings.push('Um conjunto longo de títulos precisou ser dividido.');
    for(;i<j;i++){if(!tryAdd(chain[i-(j-chain.length)]))split(data[i]);}
