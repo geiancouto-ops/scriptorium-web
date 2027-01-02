@@ -107,7 +107,29 @@ $('apply-review').onclick=async()=>{
  finally{button.disabled=false}
 };
 async function preview(final,impose=false,forceDraft=false){const strict=final===true;if(!p)return false;if(!final&&!impose&&window.ScriptoriumEditorTabs&&!window.ScriptoriumEditorTabs.shouldRenderPreview()){previewRequest++;$('preview-status').textContent='Abra a prévia para atualizar a composição.';return false;}const token=++previewRequest,stamp=editNo,snapshot=p;const target=$('preview');if(final){let errs=finalErrors();if(errs.length){$('preview-status').textContent=errs.join(' ');return false}}try{const filtered=window.ScriptoriumMissalPreview?await window.ScriptoriumMissalPreview(snapshot):{project:snapshot,warnings:[],errors:[]};if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;if(strict&&filtered.errors.length){$('preview-status').textContent=filtered.errors.join(' ');return false}final=!forceDraft&&!finalErrors().length&&!filtered.errors.length&&!finalErrors(filtered.project).length;if(strict&&!final){$('preview-status').textContent=[...finalErrors(filtered.project),...filtered.errors].join(' ')||'Há pendências na revisão.';return false}await window.ScriptoriumEditorial.prepareFonts(filtered.project);if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;const r=window.ScriptoriumEditorial.render(filtered.project,target,{format:p.format,columns:p.columns,editorialStyle:p.editorialStyle,final,impose});await Promise.all(Array.from(target.querySelectorAll('.se-tile-frame-art'),img=>img.decode().catch(()=>{throw new Error('Não foi possível carregar a moldura. Atualize a prévia e tente novamente.')})));if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;$('preview-status').textContent=(final?'Revisão final · ':'Rascunho · ')+(impose?(r?.sheets??'')+' folha(s), '+(r?.sides??'')+' face(s). ':(r?.pages??'')+' página(s). ')+[...(r?.warnings??[]),...filtered.warnings,...filtered.errors].join(' ');fitPreview();return !filtered.errors.length}catch(e){$('preview-status').textContent=e.message||'Erro na diagramação.';return false}}
-$('refresh-preview').onclick=()=>preview(false);$('preview-fold').onclick=()=>preview(false,true);$('print-draft').onclick=async()=>{if(await preview(false,false,true)){window.print();await preview(false)}};$('print-final').onclick=async()=>{if(await preview(true))window.print()};$('print-fold').onclick=async()=>{if(await preview(true,true))window.print()};
+$('refresh-preview').onclick=()=>preview(false);$('preview-fold').onclick=()=>preview(false,true);$('print-draft').onclick=async()=>{if(await preview(false,false,true)){window.print();await preview(false)}};
+let pdfExporting=false;
+async function downloadFinalPDF(fold){
+ if(!p||pdfExporting)return;
+ const project=p,stamp=editNo,controls=['print-final','print-fold','refresh-preview','preview-fold','print-draft'];
+ pdfExporting=true;for(const id of controls)$(id).disabled=true;
+ const status=$('preview-status');const current=()=>p===project&&editNo===stamp;
+ try{
+  if(!await preview(true,fold))return;
+  if(!current())throw Error('O projeto mudou. Atualize e tente novamente.');
+  const output=$('preview').querySelector('.se-output');
+  const valid=()=>current()&&output.isConnected&&$('preview').querySelector('.se-output')===output;
+  status.textContent='Preparando o PDF…';
+  const blob=await window.ScriptoriumPDF.build(output,project,fold,(page,total)=>{status.textContent='Gerando PDF em alta resolução · página '+page+' de '+total+'…'},valid);
+  if(!valid())throw Error('O projeto mudou. Atualize e tente novamente.');
+  const name=window.ScriptoriumPDF.filename(project.title,fold);
+  window.ScriptoriumPDF.download(blob,name);
+  status.textContent='PDF pronto. Download iniciado: '+name;
+ }catch(e){status.textContent='Não foi possível baixar o PDF. '+(e.message||'Tente novamente.');}
+ finally{pdfExporting=false;for(const id of controls)$(id).disabled=false;if(p?.format==='a4')$('print-fold').disabled=$('preview-fold').disabled=true;}
+}
+$('print-final').onclick=()=>downloadFinalPDF(false);$('print-fold').onclick=()=>downloadFinalPDF(true);
+
 function showNewModel(kind,fromEditor=false){if(!allowLeave())return;if($('projects-dialog').open)$('projects-dialog').close();if(kind)$('new-kind').value=kind;$('new-model-note').textContent=fromEditor?'Será criado um projeto independente. Seu projeto atual não terá o modelo nem os blocos substituídos.':'Escolha uma celebração ou livro literário para começar com a estrutura base.';$('new-dialog').showModal()}
 $('new').onclick=()=>showNewModel(null);
 $('kind').onchange=()=>{const desired=$('kind').value;$('kind').value=p.kind;if(desired!==p.kind)showNewModel(desired,true)};
