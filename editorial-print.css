@@ -87,3 +87,6 @@
 
 /* Pausa editorial somente quando Santo e fala estiverem na mesma coluna. */
 .se-song.se-sanctus + :is(.se-body,.se-missal-response,.se-dialogue,.se-rubric){margin-top:3mm}
+
+/* Os sinais litúrgicos conservam a forma; apenas a cor é alterada. */
+.se-liturgical-cross{color:#b32025;print-color-adjust:exact;-webkit-print-color-adjust:exact}

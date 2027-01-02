@@ -2,7 +2,9 @@
 (function(){
 'use strict';
 const themes={azul:['#28427a','#a5b3cb'],vinho:['#702b3c','#c6a1a9'],verde:['#365a48','#a8b9aa'],dourado:['#786132','#cfbe96']};
-const node=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+const crossGlyph=/^[✠†✝✟☩✚✞✛✜]$/u;
+function appendCrossText(e,value){const parts=String(value).split(/([✠†✝✟☩✚✞✛✜])/u);for(const part of parts){if(!part)continue;if(crossGlyph.test(part)){const mark=document.createElement('span');mark.className='se-liturgical-cross';mark.textContent=part;e.appendChild(mark)}else e.appendChild(document.createTextNode(part))}}
+const node=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)appendCrossText(e,txt);return e};
 const txt=(v)=>typeof v==='string'?v.trim():'';
 const safeImg=(url)=>typeof url==='string'&&url.length<=8000000&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url);
 const image=(url,cls,alt)=>{if(!safeImg(url))return null;let e=node('img',cls);e.src=url;e.alt=alt||'';return e};
@@ -138,7 +140,7 @@ const proclamationHead=/^(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\
 function proclamationCross(value){
  const existing=proclamationHead.exec(value);if(!existing)return value;
  const at=existing[0].length;
- return /^[✠†✝✟+]/u.test(value.slice(at))||/^[✠†✝✟+]/u.test(value)?value:value.slice(0,at)+'✠ '+value.slice(at);
+ if(value.startsWith('+'))return '✠'+value.slice(1);if(value[at]==='+')return value.slice(0,at)+'✠'+value.slice(at+1);return /^[✠†✝✟]/u.test(value.slice(at))||/^[✠†✝✟]/u.test(value)?value:value.slice(0,at)+'✠ '+value.slice(at);
 }
 // Common Brazilian Catholic reference abbreviations. No biblical text is synthesized.
 function readingProclamation(ref){
@@ -196,6 +198,7 @@ function pieces(project){
  const result=[];let number=0,previousSection='',baptismSection=false;
  const normalizedHeading=value=>txt(value).normalize('NFC').replace(/\s+/gu,' ').toLocaleLowerCase('pt-BR');
  const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[],protectedRanges=[],italics=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains,protectedRanges,italics})};
+ const addPresidential=(spoken,start)=>{const clean=txt(spoken),prior=result.at(-1);if(!clean)return;if(result.length>start&&prior?.type==='body'&&prior.prefix==='PR.: '&&(/[,;]$/u.test(prior.text)||!/[.!?:;…]$/u.test(prior.text)&&/^\p{Ll}/u.test(clean))){prior.text+=' '+clean;return}add('body',clean,false,'PR.: ')};
  for(const b of project.blocks||[]){
   if(!b||typeof b!=='object')continue;
   if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);baptismSection=/renovação das promessas batismais/i.test(previousSection);continue}
@@ -218,7 +221,7 @@ function pieces(project){
   let value=txt(b.text);
   if(!value){add('pending','[Texto a inserir e conferir]');continue}
   if(b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('missal:')){
-   let nextAssembly=false;
+   let nextAssembly=false;const speechStart=result.length;
    // Suppress technical celebrant-only rubrics in the booklet, not in the saved source.
    const celebrantOnly=s=>/^(?:Embora tenha prefácio próprio|O prefácio não pode ser substituído|O relato da instituição da Eucaristia|Segue-se, conforme as rubricas|O sacerdote, (?:de|com os) braços abertos|De braços abertos|Estendendo as mãos|Une as mãos|Bate no peito|Ergue a patena|Ergue-se e faz|Toma o (?:cálice|pão)|Mostra (?:ao povo|o cálice|a hóstia)|Memento dos (?:vivos|mortos)|Inclina-se levemente|Eleva os olhos|E, mantendo-o|Aqui se mencionam os nomes|E prossegue:|Em seguida,? (?:diz|prossegue|continua):|Então,? (?:diz|prossegue|continua):|[“"']?Infra actionem)/iu.test(s);
    for(const group of value.split(/\r?\n\s*\r?\n/)){const a=group.match(/^\[(RUBRICA|ASSEMBLEIA|PRESIDENTE)\]\s+([\s\S]+)$/u);
@@ -231,13 +234,13 @@ function pieces(project){
      const endings=invocations.map((x,i)=>x.match(i===2?/dai-nos a paz(?=[.!?]?\s*$)/iu:/tende piedade de nós(?=[.!?]?\s*$)/iu));
      if(invocations.length===3&&endings.every(Boolean)){invocations.forEach((x,i)=>add('missal-response',x,false,'AS.: ',0,[],[],[],[{start:endings[i].index,end:endings[i].index+endings[i][0].length}]));nextAssembly=false;continue}
     }
-    add(response?'missal-response':'body',spoken,false,response?'AS.: ':'PR.: ');nextAssembly=false;
+    if(response)add('missal-response',spoken,false,'AS.: ');else addPresidential(spoken,speechStart);nextAssembly=false;
    }
   }else if(b.kind==='dialogue'||(project.kind!=='poesia'&&b.kind==='text'&&/^\s*(?:PR\.?\s*:|AS\.?\s*:|Padre:|Presidente:|Assembleia:|Todos:|Catequizandos:)/imu.test(value))){
-   for(let s of value.split(/\r?\n/)){let match=s.match(/^\s*([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- 0-9]{1,24}):\s*(.*)$/iu);
+   const speechStart=result.length;for(let s of value.split(/\r?\n/)){let match=s.match(/^\s*([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- 0-9]{1,24}):\s*(.*)$/iu);
     if(!match){add('dialogue',s);continue}
     const role=match[1].trim().replace(/\./g,'').toLocaleLowerCase('pt-BR');
-    if(project.kind!=='poesia'&&/^(?:pr|padre|presidente|celebrante|sacerdote|cp|cc|[1-9]c|v)$/.test(role))add('body',match[2],false,'PR.: ');
+    if(project.kind!=='poesia'&&/^(?:pr|padre|presidente|celebrante|sacerdote|cp|cc|[1-9]c|v)$/.test(role))addPresidential(match[2],speechStart);
     else if(project.kind!=='poesia'&&/^(?:as|assembleia|povo|r|todos|catequizandos)$/.test(role))add('missal-response',match[2],false,baptismSection&&role==='todos'?'Todos: ':baptismSection&&role==='catequizandos'?'Catequizandos: ':'AS.: ');
     else add('dialogue',match[2],false,match[1]+': ');
    }
@@ -276,10 +279,10 @@ function makePiece(p,text,continuation=false,offset=0){
   let start=v.start-offset,end=v.end-offset;if(end<=0||start>=text.length)continue;
   if(v.tag==='sup'&&(start<0||end>text.length))continue;
   start=Math.max(cursor,start);end=Math.min(end,text.length);if(end<=start)continue;
-  spoken.appendChild(document.createTextNode(text.slice(cursor,start)));
+  appendCrossText(spoken,text.slice(cursor,start));
   spoken.appendChild(node(v.tag,v.cls,text.slice(start,end)));cursor=end;
  }
- spoken.appendChild(document.createTextNode(text.slice(cursor)));
+ appendCrossText(spoken,text.slice(cursor));
  return el
 }
 // Use the selected celebration for the same calendar date, never stale liturgy.
