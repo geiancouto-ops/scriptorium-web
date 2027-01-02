@@ -42,11 +42,110 @@ function editorBlockName(b){
  if(title)return title;
  return (Object.hasOwn(labels,b.slot)?labels[b.slot]:null)||(/^missal:oe-[a-z0-9-]+:depois-santo$/.test(b.slot||'')?'Continuação da Oração Eucarística':'Sem título');
 }
-function renderBlocks(){refreshReviewStatus();window.ScriptoriumAiUI?.refresh();const target=$('block-list');target.replaceChildren();p.blocks.forEach((b,i)=>{const box=element('article',undefined,'block'+(b.kind==='section'?' section-block':''));const label=element('span',(i+1)+' · '+LABELS[b.kind]+'  ·  '+(b.kind==='section'?'':window.ScriptoriumMissalCore.bookletOmissionActive(p)&&window.ScriptoriumMissalCore.omittedEucharisticText(b)?'Não impresso':b.state==='ready'?'Conferido':'Pendente'),'tag '+(b.state==='ready'?'ready':'pending'));const tools=element('div',undefined,'block-tools');tools.append(button(selected===i?'Recolher':'Editar',()=>{selected=selected===i?-1:i;renderBlocks()}),button('↑',()=>move(i,-1),'Mover bloco acima'),button('↓',()=>move(i,1),'Mover bloco abaixo'),button('×',()=>{if(!b.text||confirm('Remover este bloco?')){p.blocks.splice(i,1);selected=-1;markDirty();renderBlocks()}},'Remover bloco'));const head=element('div',undefined,'block-head');head.append(label,tools);box.append(head);if(selected!==i)box.append(element('h3',editorBlockName(b)));else{let change=(k,v)=>{b[k]=v;if(b.kind!=='section')b.state='pending';markDirty();if(b.kind!=='section'){let check=box.querySelector('input[type=checkbox]');if(check)check.checked=false}};const name=editorBlockName(b);if(name!=='Sem título'&&name!==b.title)box.append(element('h3',name));box.append(propLabel('Título no livreto (opcional)',b.title,v=>change('title',v)));if(b.kind!=='section'){if(b.kind==='reading')box.append(propLabel('Referência bíblica',b.ref,v=>change('ref',v)));if(b.kind==='song'||b.kind==='poem')box.append(propLabel('Autor',b.author,v=>change('author',v)));if(b.kind==='song'||b.kind==='reading')box.append(propLabel(b.kind==='song'?'Refrões / respostas (uma linha por trecho)':'Refrão (trecho presente no texto)',b.refrain,v=>change('refrain',v),true));box.append(propLabel('Opção / etiqueta lateral',b.option,v=>change('option',v)),propLabel('Texto',b.text,v=>change('text',v),true),propLabel('Fonte / autorização',b.source,v=>change('source',v)));const l=element('label',undefined,'check'),c=element('input');c.type='checkbox';c.checked=b.state==='ready';c.onchange=()=>{if(c.checked&&!b.text.trim()){c.checked=false;status('Insira o conteúdo antes de conferir.',true);return}b.state=c.checked?'ready':'pending';markDirty();label.textContent=(i+1)+' · '+LABELS[b.kind]+'  ·  '+(c.checked?'Conferido':'Pendente')};l.append(c,document.createTextNode('Texto conferido'));box.append(l)}}target.append(box)})}
-function move(i,dir){let j=i+dir;if(j<0||j>=p.blocks.length)return;const next=p.blocks.slice();[next[i],next[j]]=[next[j],next[i]];if(p.kind!=='poesia'&&window.ScriptoriumMissalCore){const before=window.ScriptoriumMissalCore.eucharisticSequence(p.blocks),after=window.ScriptoriumMissalCore.eucharisticSequence(next);if(!before.changed&&!before.errors.length&&(after.changed||after.errors.length)){status('Este movimento separaria a Oração Eucarística ou o Rito da Comunhão. Mantenha a sequência litúrgica.',true);return}}p.blocks=next;selected=j;markDirty();renderBlocks()}
+// Presentation only: section headings in the existing flat project array remain
+// the source of truth for order, persistence, preview and PDF.
+const sectionPanelIds=['initial-comment-panel','greeting-panel','missal-panel','communion-panel','final-rite-panel','editorial-ai-panel'];
+let sectionUiProject=null,sectionAiTarget=null,sectionUiCards=new Map(),sectionOpenState=new WeakMap(),sectionParking=null;
+const sectionNorm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
+const sectionKnown=new Set(Object.values(MODELS).flatMap(x=>x[2].map(sectionNorm)));
+function sectionAiType(block){
+ if(!block||block.kind!=='section'||p?.kind==='poesia')return '';
+ const t=sectionNorm(block.title);
+ if(t==='ritos iniciais')return 'initial';
+ if(t==='liturgia da palavra')return 'word';
+ if(/^(?:preces dos fieis|oracao dos fieis|oracao universal|preces e liturgia eucaristica)$/.test(t))return 'intentions';
+ if(/^catequese(?: eucaristica)?$/.test(t))return 'catechesis';
+ if(/^rito (?:da|de) comunhao$/.test(t)||!sectionKnown.has(t)&&!/^liturgia eucaristica|^ritos? (?:do |da |de |fina)|^bencao|^renovacao das promessas/.test(t))return 'thanksgiving';
+ return '';
+}
+const sectionAiLabels={initial:'Comentário inicial',word:'Monição da Palavra',intentions:'Preces dos fiéis',catechesis:'Catequese',thanksgiving:'Reflexão pastoral'};
+function sectionBounds(block){
+ const i=p.blocks.indexOf(block);if(i<0||block.kind!=='section')return null;
+ let end=i+1;while(end<p.blocks.length&&p.blocks[end].kind!=='section')end++;
+ return {start:i,end};
+}
+function sectionAt(index){for(let i=Math.min(index,p.blocks.length-1);i>=0;i--)if(p.blocks[i].kind==='section')return p.blocks[i];return null;}
+function sectionInsert(section,kind,newSection=false){
+ if(!p||busy||pendingSave||p.blocks.length>=300)return status('Aguarde a gravação ou confira o limite de 300 blocos.',true);
+ const range=sectionBounds(section);if(!range)return status('A seção não está mais no projeto.',true);
+ const at=range.end;p.blocks.splice(at,0,{kind:newSection?'section':kind,title:'',text:'',state:newSection?'ready':'pending'});selected=at;markDirty();renderBlocks();
+}
+function sectionMove(i,dir){
+ const current=p.blocks[i],r=sectionBounds(current);if(!r)return;
+ const sections=p.blocks.filter(b=>b.kind==='section'),other=sections[sections.indexOf(current)+dir],o=sectionBounds(other||{});if(!o)return;
+ const left=dir<0?o:r,right=dir<0?r:o,original=p.blocks;
+ const next=[...original.slice(0,left.start),...original.slice(right.start,right.end),...original.slice(left.start,left.end),...original.slice(right.end)];
+ if(p.kind!=='poesia'&&window.ScriptoriumMissalCore){const before=window.ScriptoriumMissalCore.eucharisticSequence(original),after=window.ScriptoriumMissalCore.eucharisticSequence(next);if(!before.changed&&!before.errors.length&&(after.changed||after.errors.length)){status('Este movimento separaria a Oração Eucarística ou o Rito da Comunhão. Mantenha a sequência litúrgica.',true);return}}
+ p.blocks=next;selected=next.indexOf(current);markDirty();renderBlocks();
+}
+function sectionUiBegin(target){
+ const same=sectionUiProject===p;const title=$('section-workspace-title');if(title)title.textContent=p.kind==='poesia'?'Sequência do livro':'Sequência da celebração';
+ if(!sectionParking){sectionParking=element('div');sectionParking.id='section-config-parking';sectionParking.hidden=true;target.before(sectionParking)}
+ if(same){for(const [section,card] of sectionUiCards)if(section)sectionOpenState.set(section,card.open)}
+ else{sectionOpenState=new WeakMap();sectionUiProject=p;window.ScriptoriumAiUI?.resetSectionCache();}
+ for(const id of sectionPanelIds){const panel=$(id);if(panel)sectionParking.append(panel)}
+ sectionUiCards=new Map();
+ const prev=sectionAiTarget,first=p.blocks.find(b=>sectionAiType(b))||null;
+ const next=same&&p.blocks.includes(prev)&&sectionAiType(prev)?prev:first;
+ if(next!==prev||!same||$('editorial-ai-type')?.value!==sectionAiType(next)){
+  sectionAiTarget=next;window.ScriptoriumAiUI?.adoptSection(same?prev:null,next,false);
+ }
+}
+function sectionAiOpen(section,host){
+ if(!p.blocks.includes(section)||!sectionAiType(section))return;
+ if(window.ScriptoriumAiUI?.isGenerating()&&sectionAiTarget!==section){status('Gemini está gerando em outra seção. Aguarde o rascunho.',true);return}
+ const old=sectionAiTarget;sectionAiTarget=section;
+ if(old!==section||$('editorial-ai-type').value!==sectionAiType(section))window.ScriptoriumAiUI?.adoptSection(old,section,true);
+ const panel=$('editorial-ai-panel'),wasOpen=panel.open;host.append(panel);panel.open=true;if(wasOpen)window.ScriptoriumAiUI?.openSection();
+ panel.scrollIntoView({block:'nearest'});
+}
+function sectionToggleLabel(){const control=$('section-toggle-all');if(!control)return;const cards=[...$('block-list').querySelectorAll(':scope > .sc-section-card')],label=cards.some(c=>c.open)?'Recolher todas':'Expandir todas';control.disabled=!cards.length;if(control.textContent.trim()!==label)control.textContent=label;}
+function sectionUiFinish(target){
+ const rows=[...target.children];target.replaceChildren();
+ let group=null,number=0;
+ function createGroup(section,start,end){
+  const total=end-start-(section?1:0),wrap=element('details',undefined,'sc-section-card'),summary=element('summary',undefined,'sc-section-summary'),num=element('span',section?String(++number).padStart(2,'0'):'—','sc-section-number'),label=element('span',section?(section.title.trim()||'Nova seção'):'Antes da primeira seção','sc-section-title'),count=element('span',total+' '+(total===1?'bloco':'blocos'),'sc-section-count');
+  summary.append(num,label,count);wrap.append(summary);wrap.dataset.sectionGroup=String(start);
+  wrap.open=section?(sectionOpenState.get(section)??false)||selected>=start&&selected<end:true;wrap.addEventListener('toggle',sectionToggleLabel);
+  const body=element('div',undefined,'sc-section-body'),config=element('div',undefined,'sc-section-config'),list=element('div',undefined,'sc-section-blocks');body.append(config,list);wrap.append(body);target.append(wrap);
+  if(section)sectionUiCards.set(section,wrap);
+  return {section,wrap,config,list,start,end};
+ }
+ for(let i=0;i<rows.length;i++){
+  const b=p.blocks[i];
+  if(b.kind==='section'||!group){let end=i+1;while(end<p.blocks.length&&p.blocks[end].kind!=='section')end++;group=createGroup(b.kind==='section'?b:null,i,end)}
+  group.list.append(rows[i]);
+  if(b.kind==='section'){
+   const config=group.config,t=sectionNorm(b.title),section=b;
+   const unique=(id)=>$(id)?.parentElement===sectionParking?$(id):null;
+   let collectControls=null;
+   if(t==='ritos iniciais'){
+    const controls=element('div',undefined,'sc-section-shortcuts');
+    controls.append(button('Liturgia do dia / coleta',()=>window.ScriptoriumEditorTabs?.show('liturgia')),button('Inserir coleta selecionada',()=>{if(!$('day-options').hidden&&$('day-authorized').checked&&$('day-celebration').value!=='')$('insert-collect').click();else{window.ScriptoriumEditorTabs?.show('liturgia');status('Consulte e autorize a celebração para inserir a coleta.')}}));collectControls=controls;
+    for(const id of ['initial-comment-panel','greeting-panel']){const panel=unique(id);if(panel)config.append(panel)}
+   }
+   if(t==='liturgia da palavra')config.append(button('Consultar e importar leituras',()=>window.ScriptoriumEditorTabs?.show('liturgia')));
+   if(t==='liturgia eucaristica'){const panel=unique('missal-panel');if(panel)config.append(panel);config.append(button('Omitir oração / revisão final',()=>window.ScriptoriumEditorTabs?.show('revisao')))}
+   if(/^rito (?:da|de) comunhao$/.test(t)){const panel=unique('communion-panel');if(panel)config.append(panel)}
+   if(/^(?:ritos finais|bencao nupcial e ritos finais|ritos conclusivos)$/.test(t)){const panel=unique('final-rite-panel');if(panel)config.append(panel)}
+   const type=sectionAiType(section),aiHost=element('div',undefined,'sc-section-ai-host');
+   if(type){const open=button('IA · '+sectionAiLabels[type],()=>sectionAiOpen(section,aiHost));open.classList.add('sc-section-ai');if(type==='initial'||type==='word')config.prepend(open,aiHost);else config.append(open,aiHost);if(sectionAiTarget===section)aiHost.append($('editorial-ai-panel'))}
+   if(collectControls)config.append(collectControls);
+   const tools=element('div',undefined,'sc-section-actions'),select=element('select');select.className='sc-section-kind';select.setAttribute('aria-label','Tipo de bloco nesta seção');for(const [key,value] of Object.entries(LABELS))if(key!=='section')select.append(new Option(value,key));select.value='text';
+   const add=button('Adicionar nesta seção',()=>sectionInsert(section,select.value));add.classList.add('sc-section-add');
+   const newSection=button('Nova seção após esta',()=>sectionInsert(section,'section',true));newSection.classList.add('sc-section-new');
+   const songs=button('Cantos do repertório',()=>{const r=sectionBounds(section);if(!r)return;selected=r.end-1;$('songs-entry').click()});songs.classList.add('sc-section-songs');
+   tools.append(select,add,songs,newSection);group.wrap.querySelector('.sc-section-body').append(tools);
+  }
+ }
+ const toggle=$('section-toggle-all');toggle.onclick=()=>{const cards=[...target.querySelectorAll(':scope > .sc-section-card')],open=!cards.some(c=>c.open);for(const card of cards)card.open=open;sectionToggleLabel()};sectionToggleLabel();
+}
+
+function renderBlocks(){refreshReviewStatus();const target=$('block-list');sectionUiBegin(target);window.ScriptoriumAiUI?.refresh();target.replaceChildren();p.blocks.forEach((b,i)=>{const box=element('article',undefined,'block'+(b.kind==='section'?' section-block':''));const label=element('span',(i+1)+' · '+LABELS[b.kind]+'  ·  '+(b.kind==='section'?'':window.ScriptoriumMissalCore.bookletOmissionActive(p)&&window.ScriptoriumMissalCore.omittedEucharisticText(b)?'Não impresso':b.state==='ready'?'Conferido':'Pendente'),'tag '+(b.state==='ready'?'ready':'pending'));const tools=element('div',undefined,'block-tools');tools.append(button(selected===i?'Recolher':'Editar',()=>{selected=selected===i?-1:i;renderBlocks()}),button('↑',()=>move(i,-1),'Mover bloco acima'),button('↓',()=>move(i,1),'Mover bloco abaixo'),button('×',()=>{if(b.kind==='section'?confirm('Remover apenas o título desta seção? Os blocos ficarão no livreto.'):(!b.text||confirm('Remover este bloco?'))){p.blocks.splice(i,1);selected=-1;markDirty();renderBlocks()}},'Remover bloco'));const head=element('div',undefined,'block-head');head.append(label,tools);box.append(head);if(selected!==i)box.append(element('h3',editorBlockName(b)));else{let change=(k,v)=>{b[k]=v;if(b.kind!=='section')b.state='pending';markDirty();if(b.kind!=='section'){let check=box.querySelector('input[type=checkbox]');if(check)check.checked=false}};const name=editorBlockName(b);if(name!=='Sem título'&&name!==b.title)box.append(element('h3',name));const titleField=propLabel('Título no livreto (opcional)',b.title,v=>change('title',v));box.append(titleField);if(b.kind==='section'){const prior=b.title;titleField.querySelector('input').addEventListener('blur',()=>{if(p?.blocks.includes(b)&&prior!==b.title)renderBlocks()})}if(b.kind!=='section'){if(b.kind==='reading')box.append(propLabel('Referência bíblica',b.ref,v=>change('ref',v)));if(b.kind==='song'||b.kind==='poem')box.append(propLabel('Autor',b.author,v=>change('author',v)));if(b.kind==='song'||b.kind==='reading')box.append(propLabel(b.kind==='song'?'Refrões / respostas (uma linha por trecho)':'Refrão (trecho presente no texto)',b.refrain,v=>change('refrain',v),true));box.append(propLabel('Opção / etiqueta lateral',b.option,v=>change('option',v)),propLabel('Texto',b.text,v=>change('text',v),true),propLabel('Fonte / autorização',b.source,v=>change('source',v)));const l=element('label',undefined,'check'),c=element('input');c.type='checkbox';c.checked=b.state==='ready';c.onchange=()=>{if(c.checked&&!b.text.trim()){c.checked=false;status('Insira o conteúdo antes de conferir.',true);return}b.state=c.checked?'ready':'pending';markDirty();label.textContent=(i+1)+' · '+LABELS[b.kind]+'  ·  '+(c.checked?'Conferido':'Pendente')};l.append(c,document.createTextNode('Texto conferido'));box.append(l)}}target.append(box)});sectionUiFinish(target)}
+function move(i,dir){if(p.blocks[i]?.kind==='section')return sectionMove(i,dir);let j=i+dir;if(j<0||j>=p.blocks.length)return;const next=p.blocks.slice();[next[i],next[j]]=[next[j],next[i]];if(p.kind!=='poesia'&&window.ScriptoriumMissalCore){const before=window.ScriptoriumMissalCore.eucharisticSequence(p.blocks),after=window.ScriptoriumMissalCore.eucharisticSequence(next);if(!before.changed&&!before.errors.length&&(after.changed||after.errors.length)){status('Este movimento separaria a Oração Eucarística ou o Rito da Comunhão. Mantenha a sequência litúrgica.',true);return}}p.blocks=next;selected=j;markDirty();renderBlocks()}
 function collectChanges(k){let e=$(k);p[k]=e.type==='checkbox'?e.checked:['fontSize','columns'].includes(k)?Number(e.value):e.value;if(k==='format')syncColumns();if(['date','time','readingMode'].includes(k)){p.readingsApproved=false;$('readingsApproved').checked=false;for(const b of p.blocks)if(b.fromDaily)b.state='pending';resetDay();renderBlocks()}markDirty(!['reviewed','readingsApproved'].includes(k));if(k==='date'&&p.date&&p.readingMode==='dia')$('lookup-day').click()}
 for(const k of FIELDS)$(k).addEventListener($(k).tagName==='INPUT'&&$(k).type==='text'?'input':'change',()=>collectChanges(k));
-$('add-block').onclick=()=>{if(p.blocks.length>=300)return status('Limite de 300 blocos.',true);let kind=$('block-type').value,at=selected>=0?selected+1:p.blocks.length;p.blocks.splice(at,0,{kind,title:'',text:'',state:kind==='section'?'ready':'pending'});selected=at;markDirty();renderBlocks()};
+$('add-block').onclick=()=>{if(p.blocks.length>=300)return status('Limite de 300 blocos.',true);let kind=$('block-type').value,at=selected>=0?selected+1:p.blocks.length;if(kind==='section'&&selected>=0){const group=sectionAt(selected),range=sectionBounds(group||{});if(range)at=range.end;}p.blocks.splice(at,0,{kind,title:'',text:'',state:kind==='section'?'ready':'pending'});selected=at;markDirty();renderBlocks()};
 for(const [k,n] of [['art','Arte sacra (PNG/JPG)'],['crest','Brasão / logotipo (PNG/JPG)'],['watermark','Marca-d’água (PNG/JPG)']]){let r=element('div',undefined,'art-row'),l=element('label',n),f=element('input');f.type='file';f.accept='image/png,image/jpeg';l.append(f);f.onchange=async()=>{let file=f.files[0];if(!file)return;if(!['image/png','image/jpeg'].includes(file.type)||file.size>650000){status('Use PNG ou JPEG de até 650 KB por imagem.',true);f.value='';return}try{p[k]=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(String(reader.result));reader.onerror=rej;reader.readAsDataURL(file)});markDirty();preview(false)}catch{status('Falha ao ler imagem.',true)}finally{f.value=''}};r.append(l,button('Remover',()=>{delete p[k];markDirty();preview(false)}));$('art-inputs').append(r)}
 const fontLabels={};
 function renderFontLabels(){for(const [k,v] of Object.entries(fontLabels))v.textContent=p?.[k]?.name||'Fonte do estilo editorial'}
@@ -514,7 +613,7 @@ window.ScriptoriumAutosave=ScriptoriumAutosave;
 window.ScriptoriumLogin.start(async()=>{setBusy(true);try{const [b]=await Promise.all([rpc('getBootstrap'),document.fonts.load('23pt "Scriptorium Display"').catch(()=>[])]);$('account').textContent=b.user.name;window.ScriptoriumAdmin.setup(b.user);window.ScriptoriumSongs.setup(b.user,{
  positions:()=>!p||busy||pendingSave||p.blocks.length>=300?[]:[{index:0,label:'No início do livreto',selected:false},...p.blocks.map((block,i)=>({index:i+1,label:'Após '+(i+1)+' · '+(block.title||LABELS[block.kind]),selected:selected===i||selected<0&&i===p.blocks.length-1}))],
  insert:(song,at)=>{if(!p||busy||pendingSave||!Number.isInteger(at)||at<0||at>p.blocks.length||p.blocks.length>=300)return false;
- const block={kind:'song',title:song.title,author:song.author,text:song.text,source:song.source,option:song.slot,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};p.blocks.splice(at,0,block);const penitential=window.ScriptoriumMissalCore.ensurePenitentialConclusion(p);p=penitential.project;selected=p.blocks.indexOf(block);markDirty();renderBlocks();window.ScriptoriumEditorTabs?.show('conteudo');preview(false);status('Canto inserido. Confira o texto antes de concluir.');return true}
+ const block={kind:'song',title:song.title,author:song.author,text:song.text,source:song.source,option:song.slot,state:'pending',...(song.refrain?{refrain:song.refrain}:{})};p.blocks.splice(at,0,block);const penitential=window.ScriptoriumMissalCore.ensurePenitentialConclusion(p);p.blocks=penitential.project.blocks;selected=p.blocks.indexOf(block);markDirty();renderBlocks();window.ScriptoriumEditorTabs?.show('conteudo');preview(false);status('Canto inserido. Confira o texto antes de concluir.');return true}
  });savedList=b.projects||[];renderList();const recovered=await ScriptoriumAutosave.start(b.user);status('Conectado ao seu Drive');if(!p&&!savedList.length&&!recovered.length)openProject(template('primeira'))}finally{setBusy(false)}},allowLeave,()=>ScriptoriumAutosave.clearSession());
 
 // Catálogo público apenas com metadados; textos importados ficam na memória da sessão.
@@ -726,7 +825,7 @@ commentInsert.onclick=()=>{try{
 const aiPanel=$('editorial-ai-panel'),aiType=$('editorial-ai-type'),aiConsent=$('editorial-ai-consent'),aiDraft=$('editorial-ai-draft'),aiGenerate=$('editorial-ai-generate'),aiUse=$('editorial-ai-use'),aiCopy=$('editorial-ai-copy'),aiStatus=$('editorial-ai-status'),aiCheck=$('editorial-ai-review');
 const aiCount=$('editorial-ai-count'),aiCountWrap=$('editorial-ai-count-wrap');
 let aiProject=null,aiStamp='',aiReady=false,aiBusy=false,aiToken=0,aiResult=null,aiJob=null;
-const aiGlobal=$('editorial-ai-job');
+const aiGlobal=$('editorial-ai-job');let aiSectionCache=new WeakMap();
 function editorialConfirm(title,message,note,accept){
  const dialog=$('editorial-confirm-dialog'),cancel=$('editorial-confirm-cancel'),ok=$('editorial-confirm-accept');
  if(dialog.open)return Promise.resolve(false);
@@ -749,14 +848,14 @@ function aiReset(){
 }
 function aiRefresh(){
  aiCountWrap.hidden=aiType.value!=='catechesis';aiDraft.maxLength=aiType.value==='catechesis'?4000:1800;
- const visible=!!p&&p.kind!=='poesia'&&p.blocks.some(b=>b.kind==='section'&&String(b.title).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()==='ritos iniciais');aiPanel.hidden=!visible;
+ const visible=!!p&&p.kind!=='poesia'&&p.blocks.includes(sectionAiTarget)&&!!sectionAiType(sectionAiTarget);aiPanel.hidden=!visible;
  if(!visible){aiReset();return;}
  const stamp=JSON.stringify(aiContext());if(aiProject!==p||aiStamp!==stamp){if(aiProject!==p)aiConsent.checked=false;aiToken++;aiProject=p;aiStamp=stamp;aiBusy=false;aiResult=null;aiCheck.checked=false;aiDraft.value='';aiStatus.textContent=aiJob?'Aguarde a geração anterior terminar antes de pedir outro texto.':'';if(!aiJob)aiGlobalStatus('');}
  aiGenerate.disabled=busy||aiBusy||!!aiJob||!aiReady||!aiContext()||!aiConsent.checked;
  aiDraft.readOnly=aiBusy;
  aiCopy.disabled=aiBusy||!aiDraft.value.trim()||!aiCheck.checked;
- aiUse.disabled=aiCopy.disabled||!aiResult||!['initial','word','intentions','catechesis'].includes(aiType.value);
- aiUse.hidden=!['initial','word','intentions','catechesis'].includes(aiType.value);
+ aiUse.disabled=aiCopy.disabled||!aiResult||!['initial','word','intentions','catechesis','thanksgiving'].includes(aiType.value);
+ aiUse.hidden=!['initial','word','intentions','catechesis','thanksgiving'].includes(aiType.value);
  if(!aiBusy&&!aiContext())aiStatus.textContent='Na aba Liturgia, confirme a celebração e importe as referências da data.';
 }
 async function aiConnect(){
@@ -777,16 +876,16 @@ aiGenerate.onclick=async()=>{
  }
  const token=++aiToken,stamp=JSON.stringify(context),job={token,snapshot};aiJob=job;aiBusy=true;aiCheck.checked=false;aiRefresh();aiStatus.textContent='Preparando o texto com Gemini… Você pode continuar editando este livreto; não feche nem recarregue a página.';aiGlobalStatus('Gemini · gerando texto…');
  const delay=setTimeout(()=>{if(aiJob===job){aiGlobalStatus('Gemini · ainda gerando…');if(token===aiToken&&p===snapshot)aiStatus.textContent='O Gemini está demorando mais que o habitual. Pode continuar editando; aguarde a resposta sem enviar outro pedido.'}},20000);
- try{const v=await rpc('aiDraft',context);if(p!==snapshot||token!==aiToken||JSON.stringify(aiContext())!==stamp)return;if(!v||typeof v.draft!=='string'||!v.draft.trim()||v.draft.length>(context.type==='catechesis'?4000:1800))throw Error('A resposta foi inválida.');aiDraft.value=v.draft;aiResult={context:stamp,type:context.type};aiStatus.textContent='Leia e revise o rascunho antes de usar. Gerações restantes hoje: '+v.remaining+'.';aiGlobalStatus('Gemini · rascunho pronto em Conteúdo');}
+ try{const v=await rpc('aiDraft',context);if(p!==snapshot||token!==aiToken||JSON.stringify(aiContext())!==stamp)return;if(!v||typeof v.draft!=='string'||!v.draft.trim()||v.draft.length>(context.type==='catechesis'?4000:1800))throw Error('A resposta foi inválida.');aiDraft.value=v.draft;aiResult={context:stamp,type:context.type,section:sectionAiTarget};aiStatus.textContent='Leia e revise o rascunho antes de usar. Gerações restantes hoje: '+v.remaining+'.';aiGlobalStatus('Gemini · rascunho pronto em Conteúdo');}
  catch(e){if(token===aiToken&&p===snapshot){aiStatus.textContent=e.message||'Não foi possível gerar o texto.';aiGlobalStatus('Gemini · geração não concluída (Conteúdo)');}}
  finally{clearTimeout(delay);if(aiJob===job){aiJob=null;if(token===aiToken&&p===snapshot){aiBusy=false;aiRefresh();}else{aiGlobalStatus('');if(aiContext())aiStatus.textContent='A tentativa anterior terminou. Gere um texto para o contexto atual.';aiRefresh();if(!aiReady&&aiPanel.open&&!aiPanel.hidden)aiConnect();}}}
 };
 aiCopy.onclick=async()=>{if(!aiCheck.checked||!aiDraft.value.trim())return;try{await navigator.clipboard.writeText(aiDraft.value);aiStatus.textContent='Texto copiado.';}catch(_){aiDraft.focus();aiDraft.select();aiStatus.textContent='Texto selecionado. Use a opção copiar do dispositivo.'}};
 aiUse.onclick=async()=>{
  try{
- if(!p||busy||aiJob||!aiCheck.checked||!aiResult||JSON.stringify(aiContext())!==aiResult.context)throw Error('Revise o texto e confirme a celebração atual.');
- const project=p,stamp=editNo,token=aiToken,resultRef=aiResult,draft=aiDraft.value,type=aiType.value;
- const verifyContext=()=>{if(project!==p||busy||aiJob||editNo!==stamp||aiToken!==token||aiResult!==resultRef||aiDraft.value!==draft||aiType.value!==type||!aiCheck.checked||JSON.stringify(aiContext())!==resultRef.context)throw Error('O texto ou o projeto mudou. Confira novamente antes de substituir.');};
+ if(!p||busy||aiJob||!aiCheck.checked||!aiResult||aiResult.section!==sectionAiTarget||!p.blocks.includes(sectionAiTarget)||JSON.stringify(aiContext())!==aiResult.context)throw Error('Revise o texto e confirme a celebração atual.');
+ const project=p,stamp=editNo,token=aiToken,resultRef=aiResult,draft=aiDraft.value,type=aiType.value,section=sectionAiTarget;
+ const verifyContext=()=>{if(project!==p||busy||aiJob||editNo!==stamp||aiToken!==token||aiResult!==resultRef||aiDraft.value!==draft||aiType.value!==type||sectionAiTarget!==section||!p.blocks.includes(section)||!aiCheck.checked||JSON.stringify(aiContext())!==resultRef.context)throw Error('O texto ou o projeto mudou. Confira novamente antes de substituir.');};
  
  if(aiType.value==='initial'){
   const before=commentText.value;
@@ -797,6 +896,18 @@ aiUse.onclick=async()=>{
  }else if(aiType.value==='catechesis'){
   if(p.blocks.some(b=>b.slot==='liturgy:catechesis'&&b.text)){if(!await editorialConfirm('Substituir catequese?','Já existe uma catequese no livreto. Deseja substituí-la pelo texto revisado?','Apenas a catequese será alterada. Os demais conteúdos permanecerão intactos.','Substituir'))return;verifyContext();}
   const result=greetingCore.insertCatechesis(p.blocks,aiDraft.value,p.kind);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Catequese inserida ao final. Confira a prévia; se sobrar espaço ou passar da última página, edite a quantidade de pares e revise novamente antes de salvar.';
+ }else if(aiType.value==='thanksgiving'){
+  if(!draft.trim()||draft.length>1800||/[<>]/u.test(draft)||sectionAiType(section)!=='thanksgiving')throw Error('Use uma reflexão pastoral em texto simples.');
+  const range=sectionBounds(section);if(!range)throw Error('A seção foi removida.');const slot='editorial:ai:reflection',existing=p.blocks.slice(range.start+1,range.end).filter(b=>b.slot===slot);
+  if(existing.length>1)throw Error('Há reflexões duplicadas nesta seção. Confira os blocos.');
+  if(existing.length){if(!await editorialConfirm('Substituir reflexão pastoral?','Já existe uma reflexão gerada nesta seção. Deseja substituí-la?','Somente a reflexão desta seção será alterada.','Substituir'))return;verifyContext();}
+  const block={kind:'text',title:'Reflexão pastoral',slot,text:draft.trim(),source:'Redação pastoral original · revisar (não é texto do Missal)',state:'pending'};
+  const before=p.blocks.slice(range.start+1,range.end),rest=before.filter(b=>b.slot!==slot&&!(b.kind==='text'&&!b.text?.trim()&&!b.slot&&sectionNorm(b.title)===sectionNorm(section.title)));
+  let at=rest.length;if(existing.length){at=Math.max(0,before.indexOf(existing[0]));at=Math.min(at,rest.length)}
+  else if(/^rito (?:da|de) comunhao$/.test(sectionNorm(section.title))){const post=rest.findIndex(b=>b.slot==='missal:communion:post');if(post>=0)at=post;}
+  rest.splice(at,0,block);const next=[...p.blocks.slice(0,range.start+1),...rest,...p.blocks.slice(range.end)];
+  if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+  p.blocks=next;selected=next.indexOf(block);markDirty();renderBlocks();preview(false);aiStatus.textContent='Reflexão pastoral inserida nesta seção. Confira antes de salvar.';
  }else if(aiType.value==='intentions'){
   if(p.blocks.some(b=>b.slot==='liturgy:intercessions'&&b.text)){if(!await editorialConfirm('Substituir preces dos fiéis?','Já existem preces no livreto. Deseja substituí-las pelo rascunho revisado?','Apenas as preces serão alteradas. Os demais conteúdos permanecerão intactos.','Substituir'))return;verifyContext();}
   const result=greetingCore.insertIntercessions(p.blocks,aiDraft.value);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Preces inseridas no livreto. Confira com o celebrante antes de finalizar.';
@@ -804,7 +915,15 @@ aiUse.onclick=async()=>{
  }catch(e){aiStatus.textContent=e.message;}
 };
 
-window.ScriptoriumAiUI=Object.freeze({refresh:aiRefresh});
+function adoptAiSection(old,next,keepDraft){
+ if(keepDraft&&old&&p.blocks.includes(old))aiSectionCache.set(old,{stamp:aiStamp,type:aiType.value,count:aiCount.value,value:aiDraft.value,result:aiResult,reviewed:aiCheck.checked,consent:aiConsent.checked,status:aiStatus.textContent});
+ const type=sectionAiType(next);if(type){aiType.value=type;aiType.disabled=true;aiCount.value='4';}
+ const cached=next&&aiSectionCache.get(next);
+ if(cached&&cached.type===type&&type==='catechesis')aiCount.value=cached.count;
+ aiStamp='';aiRefresh();
+ if(cached&&cached.type===type&&cached.stamp===JSON.stringify(aiContext())){aiDraft.value=cached.value;aiResult=cached.result;aiCheck.checked=cached.reviewed;aiConsent.checked=cached.consent;aiStatus.textContent=cached.status;aiRefresh();}
+}
+window.ScriptoriumAiUI=Object.freeze({refresh:aiRefresh,isGenerating:()=>!!aiJob,resetSectionCache:()=>{aiSectionCache=new WeakMap()},adoptSection:adoptAiSection,openSection:()=>{aiRefresh();if(!aiReady&&!aiJob)aiConnect();}});
 
  const finalPanel=$('final-rite-panel'),finalBlessing=$('final-blessing-formula'),finalDismissal=$('final-dismissal-formula'),finalBlessingText=$('final-blessing-text'),finalDismissalText=$('final-dismissal-text'),finalConfirm=$('final-rite-confirm'),finalInsert=$('final-rite-insert'),finalStatus=$('final-rite-status'),finalContextNote=$('final-rite-context');
 let finalProject=null,finalBlessingRows=new Map(),finalDismissalRows=new Map(),finalStamp='';
