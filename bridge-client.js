@@ -43,7 +43,9 @@
   await connect();if(!peer)throw Error('Conexão indisponível.');
   const id=crypto.randomUUID();
   return new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Tempo de resposta excedido. Tente novamente.'));},90000);
+   // AI uses a bounded longer wait; ordinary RPC deadlines remain unchanged.
+   const ai=args[0]==='aiDraft';
+   const timer=setTimeout(()=>{pending.delete(id);reject(ai?Object.assign(new Error('O Gemini atingiu o limite de espera. A tentativa pode ter sido contabilizada; tente novamente mais tarde.'),{code:'AI_WAIT_TIMEOUT'}):new Error('Tempo de resposta excedido. Tente novamente.'));},ai?390000:90000);
    pending.set(id,{resolve,reject,timer});
    try{peer.postMessage({protocol,channel,type:'CALL',id,method,args},expectedOrigin)}
    catch(e){clearTimeout(timer);pending.delete(id);reject(e)}
