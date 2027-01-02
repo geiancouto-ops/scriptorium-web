@@ -9,7 +9,7 @@
    if(!x||!clean(x.id,40)||!clean(x.title,160)||!clean(x.category,70)||refs.has(x.id)||x.textAvailable!==false)throw Error('Entrada de catálogo inválida.');
    let reference=null;if(x.reference!==undefined){const u=new URL(x.reference);if(u.protocol!=='https:'||u.hostname!=='hojeediadeliturgia.wordpress.com'||u.username||u.password)throw Error('Referência inválida.');reference=u.href;}refs.set(x.id,Object.freeze({id:x.id,title:x.title,category:x.category,reference}));
   }
-  let texts=new Map(),prefaces=new Map(),communionRite=null,initialGreetings=new Map();
+  let texts=new Map(),prefaces=new Map(),communionRite=null,initialGreetings=new Map(),finalBlessings=new Map(),dismissals=new Map();
   function importFile(raw,authorized){
    if(authorized!==true)throw Error('Confirme a autorização de uso do arquivo.');
    if(typeof raw!=='string'||raw.length>MAX)throw Error('Arquivo de orações excede o limite.');
@@ -21,12 +21,12 @@
     if(x.firstCommunionText!==undefined&&!clean(x.firstCommunionText,30000))throw Error('Variante de Primeira Comunhão inválida.');
     next.set(x.id,Object.freeze({text:x.text,source:x.source,...(x.firstCommunionText?{firstCommunionText:x.firstCommunionText}:{})}));
    }
-   const validated=validatePrefaces(data.prefaces),rite=validateCommunionRite(data.communionRite);const greetings=validateInitialGreetings(data.initialGreetings);texts=next;prefaces=validated;communionRite=rite;initialGreetings=greetings;return texts.size;
+   const validated=validatePrefaces(data.prefaces),rite=validateCommunionRite(data.communionRite);const greetings=validateInitialGreetings(data.initialGreetings),blessings=validateFinalRows(data.finalBlessings,true),departures=validateFinalRows(data.dismissals,false);finalBlessings=blessings;dismissals=departures;texts=next;prefaces=validated;communionRite=rite;initialGreetings=greetings;return texts.size;
   }
   function list(){return Array.from(refs.values(),r=>({...r,textAvailable:texts.has(r.id)}))}
   function get(id){const r=refs.get(id);if(!r)throw Error('Oração inexistente.');return {...r,textAvailable:texts.has(id),...(texts.get(id)||{})}}
   function block(id,kind){const r=get(id);if(!r.textAvailable)throw Error('Importe o texto autorizado antes de inserir.');return {kind:'dialogue',slot:'missal:'+r.id,title:r.title,text:kind==='primeira'&&r.firstCommunionText?r.firstCommunionText:r.text,source:'Missal CNBB 2023 · '+r.source,state:'pending'};}
-  return Object.freeze({list,get,block,importFile,prefaces:()=>Array.from(prefaces.values()),preface:id=>prefaces.get(id)||null,communionRite:()=>communionRite,initialGreetings:()=>Array.from(initialGreetings.entries()),clear:()=>{texts.clear();prefaces.clear();communionRite=null;initialGreetings.clear()}});
+  return Object.freeze({list,get,block,importFile,prefaces:()=>Array.from(prefaces.values()),preface:id=>prefaces.get(id)||null,communionRite:()=>communionRite,initialGreetings:()=>Array.from(initialGreetings.entries()),finalBlessings:()=>Array.from(finalBlessings.entries()),dismissals:()=>Array.from(dismissals.entries()),clear:()=>{texts.clear();prefaces.clear();communionRite=null;initialGreetings.clear();finalBlessings.clear();dismissals.clear()}});
  }
  // Use only a selected, authorized, existing repository entry; never generate song text.
 function songMatchesSanctus(song){
@@ -548,5 +548,113 @@ function insertIntercessions(blocks,value){
  return {blocks:next,selected:start+1};
 }
 
- const api={insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+// Final rites: catalog metadata is public; authorized formulas remain in the shared private library.
+const FINAL_CONTEXTS=Object.freeze({general:'Geral',advent:'Advento',christmas:'Natal',epiphany:'Epifania',lent:'Quaresma',easter:'Páscoa',ascension:'Ascensão',pentecost:'Pentecostes',ordinary:'Tempo Comum',marian:'Nossa Senhora',saints:'Santos',proper:'Celebração própria'});
+const FINAL_TYPES=Object.freeze({simple:'Bênção simples',solemn:'Bênção solene',people:'Oração sobre o povo',bishop:'Bênção episcopal'});
+const BLESSING_CATALOG=Object.freeze([
+ {id:'blessing-simple',type:'simple',context:'general',title:'Bênção simples'},
+ ...Object.entries(FINAL_CONTEXTS).filter(([k])=>k!=='general').map(([context,title])=>({id:'blessing-solemn-'+context,type:'solemn',context,title:'Bênção solene · '+title})),
+ {id:'blessing-people-proper',type:'people',context:'proper',title:'Oração sobre o povo · própria do dia'},
+ {id:'blessing-people-lent',type:'people',context:'lent',title:'Oração sobre o povo · Quaresma'},
+ {id:'blessing-people-general',type:'people',context:'general',title:'Oração sobre o povo · outra prevista'},
+ ...['Consolo e esperança','Fé professada','Proteção e bens','Conversão sincera','Vontade divina','Perdão e paz','Fidelidade','Serviço e proteção','Alegria na redenção','Misericórdia e louvor','Proteção familiar','Purificação','Progresso espiritual','Auxílio e justiça','Amparo na fraqueza','Mandamentos','Graça na vida','Doutrina celeste','Santidade','Salvação','Conversão e gratidão','Misericórdia na fragilidade','Proteção divina','Perseverança','Sabedoria','Alegria cristã','Comunhão dos santos','Intercessão dos santos'].map((title,i)=>({id:'blessing-people-ref-'+String(i+1).padStart(2,'0'),type:'people',context:i<26?'ordinary':'saints',title:'Oração sobre o povo '+String(i+1).padStart(2,'0')+' · '+title+' (ref. 2019)'})),
+
+ {id:'blessing-bishop',type:'bishop',context:'general',title:'Bênção própria do bispo'}
+].map(Object.freeze));
+const DISMISSAL_CATALOG=Object.freeze([
+ {id:'dismissal-accompany',title:'Despedida · o Senhor acompanhe',context:'general'},
+ {id:'dismissal-evangelize',title:'Despedida · anunciar o Evangelho',context:'general'},
+ {id:'dismissal-glorify',title:'Despedida · glorificar o Senhor',context:'general'},
+ {id:'dismissal-in-name',title:'Despedida · em nome do Senhor',context:'general'},
+ {id:'dismissal-joy',title:'Despedida · alegria do Senhor',context:'general'},
+
+ {id:'dismissal-brief',title:'Despedida breve',context:'general'},
+ {id:'dismissal-easter',title:'Despedida pascal com aleluias (quando prevista)',context:'easter'},
+ {id:'dismissal-proper',title:'Outra despedida própria prevista no Missal',context:'proper'}
+].map(Object.freeze));
+const FINAL_SOURCE='Modelo enviado por Geian Couto · conferir Missal Romano CNBB 2023';
+const FINAL_DEFAULTS=Object.freeze({
+ blessing:Object.freeze({...BLESSING_CATALOG[0],text:'PR.: O Senhor esteja convosco.\nAS.: Ele está no meio de nós.\nPR.: Abençoe-vos Deus todo-poderoso, Pai e Filho † e Espírito Santo.\nAS.: Amém!',source:FINAL_SOURCE}),
+ dismissal:Object.freeze({...DISMISSAL_CATALOG[0],text:'PR.: Ide em paz e que o Senhor vos acompanhe.\nAS.: Graças a Deus',source:FINAL_SOURCE})
+});
+function finalDialogue(text,isBlessing){
+ if(!clean(text,isBlessing?2400:600)||/[<>\[\]\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text))throw Error('Insira somente as falas autorizadas, sem rubricas.');
+ const lines=text.trim().split(/\r?\n/).map((l,i)=>l.trim().replace(i===0?/^\d+\.\s*(?=CP\s*[:.])/iu:/$^/,'')).filter(Boolean);
+ const invite=/^(?:PR\.?\s*:|CP\.?\s*:|(?:PR\.?\s+ou\s+)?DIÁCONO\s*:)\s*Inclinai-vos para receber a bênção[.!]?$/iu;
+ const allowedInvite=l=>isBlessing&&invite.test(l);
+ if(lines.length<2||lines.length>(isBlessing?20:2)||lines.some(l=>!allowedInvite(l)&&!/^\s*(?:PR\.?\s*:|CP\.?\s*:|AS\.?\s*:)\s*\S/iu.test(l))||! /^(?:PR|CP)\.?\s*:/iu.test(lines[0])||!/^AS\.?\s*:/iu.test(lines.at(-1)))throw Error('Use PR.: e AS.: em cada fala; inclua a resposta final.');
+ if(!lines.some(l=>/^AS\.?\s*:/iu.test(l)))throw Error('A resposta da assembleia está ausente.');
+ if(isBlessing&&lines.some(l=>/^(?:PR|CP)\.?\s*:\s*(?:.*\b)?ide em paz\b/iu.test(l)))throw Error('Coloque a despedida somente no campo próprio.');
+ return lines.map(l=>allowedInvite(l)?'PR. ou DIÁCONO: '+l.slice(l.indexOf(':')+1).trim():l.replace(/^(PR|CP|AS)\.?\s*:\s*/iu,(_,r)=>(r.toUpperCase()==='CP'?'PR':r.toUpperCase())+'.: ')).join('\n');
+}
+function validateFinalRows(value,isBlessing){
+ const list=value===undefined?[]:value;if(!Array.isArray(list)||list.length>(isBlessing?70:20))throw Error('Catálogo dos Ritos Finais inválido.');
+ const map=new Map(),allowed=isBlessing?['id','title','type','context','text','source']:['id','title','context','text','source'],idPattern=isBlessing?/^blessing-[a-z0-9-]{1,55}$/:/^dismissal-[a-z0-9-]{1,55}$/;
+ for(const x of list){
+  if(!x||Object.keys(x).some(k=>!allowed.includes(k))||!idPattern.test(x.id||'')||map.has(x.id)||!clean(x.title,160)||!clean(x.source,320)||/[<>\r\n]/u.test(x.title)||/[<>\r\n]/u.test(x.source)||!Object.hasOwn(FINAL_CONTEXTS,x.context)||isBlessing&&!Object.hasOwn(FINAL_TYPES,x.type))throw Error('Fórmula dos Ritos Finais inválida ou duplicada.');
+  const builtin=(isBlessing?BLESSING_CATALOG:DISMISSAL_CATALOG).find(z=>z.id===x.id);
+  if(builtin&&(x.context!==builtin.context||isBlessing&&x.type!==builtin.type))throw Error('A classificação da fórmula não corresponde ao catálogo.');
+  map.set(x.id,Object.freeze({...x,text:finalDialogue(x.text,isBlessing)}));
+ }
+ return map;
+}
+function finalRiteContext(project){
+ if(!project||!project.date||project.date!==project.liturgyDate||!project.celebration?.id)return null;
+ const n=riteNorm(project.celebration.title),relative=/\b(?:apos|depois|antes|seguinte)\b/.test(n);
+ if(!relative&&/\bepifania do senhor\b/.test(n))return 'epiphany';
+ if(!relative&&/\bascensao do senhor\b/.test(n))return 'ascension';
+ if(!relative&&/\bpentecostes\b/.test(n))return 'pentecost';
+ if(/\b(?:ceia do senhor|paixao do senhor|sexta feira santa|sabado santo|missa crismal)\b/.test(n)&&!/vigilia pascal/.test(n))return 'proper';
+ if(/\b(?:advento)\b/.test(n))return 'advent';
+ if(/\b(?:tempo do natal|natal do senhor|oitava do natal|sagrada familia)\b/.test(n))return 'christmas';
+ if(/\b(?:quaresma|cinzas)\b/.test(n))return 'lent';
+ if(/\b(?:pascoa|pascal|vigilia pascal)\b/.test(n))return 'easter';
+ if(/\b(?:nossa senhora|virgem maria|mae de deus|imaculada|assuncao)\b/.test(n))return 'marian';
+ if(/\btempo comum\b/.test(n))return 'ordinary';
+ return null;
+}
+function finalSection(blocks){
+ const starts=blocks.map((b,i)=>b.kind==='section'&&riteNorm(b.title)==='ritos finais'?i:-1).filter(i=>i>=0);
+ if(starts.length!==1)throw Error('Crie uma única seção Ritos Finais antes de inserir.');
+ const start=starts[0];let end=start+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;return {start,end};
+}
+const BLESSING_SLOT='liturgy:final-blessing:',DISMISSAL_SLOT='liturgy:final-dismissal:';
+const finalManaged=b=>typeof b.slot==='string'&&(b.slot.startsWith(BLESSING_SLOT)||b.slot.startsWith(DISMISSAL_SLOT));
+const manualFinal=b=>['text','dialogue'].includes(b.kind)&&b.text?.trim()&&(/^(?:bencao(?: final| solene| simples)?|despedida|oracao sobre o povo)$/.test(riteNorm(b.title))||/\b(?:abencoe.vos deus|ide em paz|ide e anunciai)\b/i.test(riteNorm(b.text)));
+function insertFinalRite(project,blessing,dismissal){
+ if(!project||project.kind==='poesia'||!Array.isArray(project.blocks))throw Error('Abra uma celebração litúrgica.');
+ const b=validateFinalRows([blessing],true).get(blessing.id),d=validateFinalRows([dismissal],false).get(dismissal.id),blocks=project.blocks;
+ const {start,end}=finalSection(blocks),indices=blocks.map((z,i)=>finalManaged(z)?i:-1).filter(i=>i>=0);
+ if(indices.some(i=>i<=start||i>=end)||indices.filter(i=>blocks[i].slot.startsWith(BLESSING_SLOT)).length>1||indices.filter(i=>blocks[i].slot.startsWith(DISMISSAL_SLOT)).length>1)throw Error('Há Ritos Finais automáticos duplicados ou fora da seção. Confira os blocos.');
+ const segment=blocks.slice(start+1,end);
+ if(segment.some(z=>!finalManaged(z)&&manualFinal(z)))throw Error('Já existe um rito final manual. Confira antes de substituir.');
+ const keep=segment.filter(z=>!finalManaged(z)&&!(z.kind==='text'&&!z.text?.trim()&&/^(?:ritos finais|bencao final|despedida)$/.test(riteNorm(z.title))));
+ const before=keep.findIndex(z=>z.kind==='song'),at=before<0?keep.length:before;
+ const noticeDate=(x)=>x.context!=='general'&&project.date?{sourceDate:project.date}:{};
+ const source=(x)=>{const suffix=x.context!=='general'&&project.date===project.liturgyDate&&project.celebration?.id?' · formulário '+project.celebration.id:'';return (x.source||FINAL_SOURCE).slice(0,Math.max(0,500-suffix.length))+suffix;};
+ const blessingBlock={kind:'dialogue',title:'Bênção Final',slot:BLESSING_SLOT+b.id,text:b.text,state:'pending',source:source(b),...noticeDate(b)};
+ const dismissalBlock={kind:'dialogue',title:'',slot:DISMISSAL_SLOT+d.id,text:d.text,state:'pending',source:source(d),...noticeDate(d)};
+ const next=[...blocks.slice(0,start+1),...keep.slice(0,at),blessingBlock,dismissalBlock,...keep.slice(at),...blocks.slice(end)];
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+1+at};
+}
+function finalRiteMatches(block,project){
+ if(!finalManaged(block)||!block.sourceDate)return true;
+ if(block.sourceDate!==project.date)return false;
+ const location=String(block.source||'').lastIndexOf(' · formulário ');
+ return location<0||project.liturgyDate===project.date&&block.source.slice(location+' · formulário '.length)===project.celebration?.id;
+}
+function mergeFinalLibrary(current,patch){
+ if(!current||current.schema!==1||current.edition!==EDITION||current.language!==LANGUAGE||!Array.isArray(current.items)||!patch||patch.schema!==1||patch.edition!==EDITION||patch.language!==LANGUAGE||Object.keys(patch).some(k=>!['schema','edition','language','finalBlessings','dismissals'].includes(k)))throw Error('Arquivo de bênçãos e despedidas inválido.');
+ const out={...current};let count=0;
+ for(const [key,isBlessing] of [['finalBlessings',true],['dismissals',false]]){
+  const old=validateFinalRows(current[key],isBlessing),rows=validateFinalRows(patch[key],isBlessing);
+  for(const [id,row] of rows)old.set(id,row);
+  count+=rows.size;if(rows.size)out[key]=Array.from(old.values());
+ }
+ if(!count)throw Error('Nenhuma fórmula para importar.');
+ return out;
+}
+
+ const api={FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

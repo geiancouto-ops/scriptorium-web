@@ -90,3 +90,5 @@
 
 /* Os sinais litúrgicos conservam a forma; apenas a cor é alterada. */
 .se-liturgical-cross{color:#b32025;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+
+.se-piece.se-commentary{color:var(--accent);font-style:italic}

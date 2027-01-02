@@ -26,7 +26,7 @@ function editorBlockName(b){
  if(b.slot==='liturgy:commentary:word')return title||'Monição da Liturgia da Palavra';
  if(b.slot==='liturgy:intercessions')return title||'Preces dos Fiéis';
  if(b.kind!=='dialogue')return title||'Sem título';
- if(b.slot?.startsWith('liturgy:initial-greeting:'))return 'Saudação Inicial';
+ if(b.slot?.startsWith('liturgy:initial-greeting:'))return 'Saudação Inicial';if(b.slot?.startsWith('liturgy:final-blessing:'))return 'Bênção final';if(b.slot?.startsWith('liturgy:final-dismissal:'))return 'Despedida';
  if(b.slot==='liturgy:penitential-conclusion')return 'Conclusão do Ato Penitencial';
  const labels={
   'missal:communion:intro':'Convite ao Pai-Nosso',
@@ -82,7 +82,7 @@ $('insert-collect').onclick=async()=>{
  }catch(e){out.textContent=e.message}finally{button.disabled=false}
 };
 
-function finalErrors(){const errs=[];if(!p.reviewed)errs.push('Confirme a revisão geral.');if(!p.title?.trim()||(p.kind!=='poesia'&&(!p.parish?.trim()||!p.date)))errs.push('Preencha os dados da celebração.');if(p.kind!=='poesia'&&!p.readingsApproved)errs.push('Confirme os ritos e as leituras.');if(!p.blocks.length||p.blocks.some((b,i)=>b.kind==='section'?(!b.title.trim()||i===p.blocks.length-1||p.blocks[i+1].kind==='section'):(!b.text.trim()||b.state!=='ready')))errs.push('Há blocos vazios, seções sem conteúdo ou textos pendentes.');if(p.blocks.some(b=>b.fromDaily&&b.sourceDate!==p.date))errs.push('Há textos litúrgicos de outra data.');if(p.blocks.some(b=>!window.ScriptoriumMissalCore.collectMatches(b,p)))errs.push('A coleta não corresponde à celebração atual. Atualize-a na aba Liturgia.');if(p.blocks.some(b=>typeof b.slot==='string'&&b.slot.startsWith('missal:')&&b.sourceDate&&b.sourceDate!==p.date))errs.push('Há texto litúrgico de outra data. Reinsira ou confira o formulário e as fórmulas.');return errs}
+function finalErrors(){const errs=[];if(!p.reviewed)errs.push('Confirme a revisão geral.');if(!p.title?.trim()||(p.kind!=='poesia'&&(!p.parish?.trim()||!p.date)))errs.push('Preencha os dados da celebração.');if(p.kind!=='poesia'&&!p.readingsApproved)errs.push('Confirme os ritos e as leituras.');if(!p.blocks.length||p.blocks.some((b,i)=>b.kind==='section'?(!b.title.trim()||i===p.blocks.length-1||p.blocks[i+1].kind==='section'):(!b.text.trim()||b.state!=='ready')))errs.push('Há blocos vazios, seções sem conteúdo ou textos pendentes.');if(p.blocks.some(b=>b.fromDaily&&b.sourceDate!==p.date))errs.push('Há textos litúrgicos de outra data.');if(p.blocks.some(b=>!window.ScriptoriumMissalCore.collectMatches(b,p)))errs.push('A coleta não corresponde à celebração atual. Atualize-a na aba Liturgia.');if(p.blocks.some(b=>!window.ScriptoriumMissalCore.finalRiteMatches(b,p)))errs.push('A bênção ou despedida própria pertence a outra celebração. Atualize os Ritos Finais.');if(p.blocks.some(b=>typeof b.slot==='string'&&b.slot.startsWith('missal:')&&b.sourceDate&&b.sourceDate!==p.date))errs.push('Há texto litúrgico de outra data. Reinsira ou confira o formulário e as fórmulas.');return errs}
 async function preview(final,impose=false){if(!p)return false;if(!final&&!impose&&window.ScriptoriumEditorTabs&&!window.ScriptoriumEditorTabs.shouldRenderPreview()){previewRequest++;$('preview-status').textContent='Abra a prévia para atualizar a composição.';return false;}const token=++previewRequest,stamp=editNo,snapshot=p;const target=$('preview');if(final){let errs=finalErrors();if(errs.length){$('preview-status').textContent=errs.join(' ');return false}}try{const filtered=window.ScriptoriumMissalPreview?await window.ScriptoriumMissalPreview(snapshot):{project:snapshot,warnings:[],errors:[]};if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;if(final&&filtered.errors.length){$('preview-status').textContent=filtered.errors.join(' ');return false}await window.ScriptoriumEditorial.prepareFonts(filtered.project);if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;const r=window.ScriptoriumEditorial.render(filtered.project,target,{format:p.format,columns:p.columns,editorialStyle:p.editorialStyle,final,impose});await Promise.all(Array.from(target.querySelectorAll('.se-tile-frame-art'),img=>img.decode().catch(()=>{throw new Error('Não foi possível carregar a moldura. Atualize a prévia e tente novamente.')})));if(token!==previewRequest||snapshot!==p||stamp!==editNo)return false;$('preview-status').textContent=(final?'Revisão final · ':'Rascunho · ')+(impose?(r?.sheets??'')+' folha(s), '+(r?.sides??'')+' face(s). ':(r?.pages??'')+' página(s). ')+[...(r?.warnings??[]),...filtered.warnings,...filtered.errors].join(' ');fitPreview();return !filtered.errors.length}catch(e){$('preview-status').textContent=e.message||'Erro na diagramação.';return false}}
 $('refresh-preview').onclick=()=>preview(false);$('preview-fold').onclick=()=>preview(false,true);$('print-draft').onclick=async()=>{if(await preview(false))window.print()};$('print-final').onclick=async()=>{if(await preview(true))window.print()};$('print-fold').onclick=async()=>{if(await preview(true,true))window.print()};
 function showNewModel(kind,fromEditor=false){if(!allowLeave())return;if($('projects-dialog').open)$('projects-dialog').close();if(kind)$('new-kind').value=kind;$('new-model-note').textContent=fromEditor?'Será criado um projeto independente. Seu projeto atual não terá o modelo nem os blocos substituídos.':'Escolha uma celebração ou livro literário para começar com a estrutura base.';$('new-dialog').showModal()}
@@ -669,7 +669,71 @@ aiUse.onclick=()=>{
 
 window.ScriptoriumAiUI=Object.freeze({refresh:aiRefresh});
 
- function refresh(){aiRefresh();commentRefresh();greetingRefresh();communionUI();if(!core)return;const value=select.value;select.replaceChildren(new Option('Selecione a oração',''));for(const x of core.list())select.append(new Option(x.title+(x.textAvailable?' · texto disponível':' · referência'),x.id));select.value=value;add.disabled=!value||!core.get(value).textAvailable;const link=$('missal-reference'),ref=value&&core.get(value).reference;link.hidden=!ref;if(ref)link.href=ref;else link.removeAttribute('href');formulaUI();}
+ const finalPanel=$('final-rite-panel'),finalBlessing=$('final-blessing-formula'),finalDismissal=$('final-dismissal-formula'),finalBlessingText=$('final-blessing-text'),finalDismissalText=$('final-dismissal-text'),finalConfirm=$('final-rite-confirm'),finalInsert=$('final-rite-insert'),finalStatus=$('final-rite-status'),finalContextNote=$('final-rite-context');
+let finalProject=null,finalBlessingRows=new Map(),finalDismissalRows=new Map(),finalStamp='';
+function finalReset(){finalProject=null;finalStamp='';finalBlessingRows.clear();finalDismissalRows.clear();finalBlessing.value='';finalDismissal.value='';finalBlessingText.value='';finalDismissalText.value='';finalConfirm.checked=false;finalStatus.textContent='';}
+function finalRefresh(){
+ const api=window.ScriptoriumMissalCore,supported=!!p&&p.kind!=='poesia'&&p.blocks.some(b=>b.kind==='section'&&String(b.title).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()==='ritos finais');
+ finalPanel.hidden=!supported;if(!supported){finalReset();return}
+ const context=api.finalRiteContext(p),stamp=JSON.stringify([p.date,p.liturgyDate,p.celebration?.id,p.kind]);
+ const newProject=finalProject!==p,newContext=finalStamp!==stamp;
+ let bid=finalBlessing.value,did=finalDismissal.value;
+ finalBlessingRows=new Map([[api.FINAL_DEFAULTS.blessing.id,api.FINAL_DEFAULTS.blessing],...(core?.finalBlessings?.()||[])]);
+ finalDismissalRows=new Map([[api.FINAL_DEFAULTS.dismissal.id,api.FINAL_DEFAULTS.dismissal],...(core?.dismissals?.()||[])]);
+ const currentB=p.blocks.find(b=>b.slot?.startsWith('liturgy:final-blessing:')),currentD=p.blocks.find(b=>b.slot?.startsWith('liturgy:final-dismissal:'));
+ if(newProject){finalProject=p;bid=currentB?.slot.split(':').pop()||'blessing-simple';did=currentD?.slot.split(':').pop()||'dismissal-accompany';finalBlessingText.value=currentB?.text||finalBlessingRows.get(bid)?.text||'';finalDismissalText.value=currentD?.text||finalDismissalRows.get(did)?.text||'';finalConfirm.checked=false;finalStatus.textContent='Confira a escolha com o celebrante.'}
+ if(newContext){finalStamp=stamp;finalConfirm.checked=false;}
+ const fill=(select,catalog,rows,value,current)=>{
+  const merged=new Map(catalog.map(x=>[x.id,x]));for(const [id,row] of rows)merged.set(id,row);
+  // Preserve a custom saved option even if the common library was changed.
+  if(current&&!merged.has(value))merged.set(value,{id:value,title:'Fórmula salva no livreto',context:'proper',type:current.slot.includes('blessing:')?'solemn':undefined});
+  const groups=new Map();
+  select.replaceChildren(new Option('Selecione uma fórmula',''));
+  for(const x of merged.values()){
+   const label=x.id.startsWith('blessing-people-ref-')?'Orações sobre o povo · referência de 2019':(context!==null&&x.context===context?'Sugestões para o tempo do dia':(x.type?api.FINAL_TYPES[x.type]||'Outras':'Despedidas'));
+   if(!groups.has(label)){const group=document.createElement('optgroup');group.label=label;groups.set(label,group)}
+   groups.get(label).append(new Option(x.title+(rows.has(x.id)?'':' · cadastrar texto autorizado'),x.id));
+  }
+  const first=groups.get('Sugestões para o tempo do dia');if(first)select.append(first);
+  for(const group of groups.values())if(group!==first)select.append(group);
+  select.value=value;
+ };
+ fill(finalBlessing,api.BLESSING_CATALOG,finalBlessingRows,bid,currentB);
+ fill(finalDismissal,api.DISMISSAL_CATALOG,finalDismissalRows,did,currentD);
+ if(!newProject&&!finalBlessingText.value&&bid&&finalBlessingRows.has(bid))finalBlessingText.value=finalBlessingRows.get(bid).text;
+ if(!newProject&&!finalDismissalText.value&&did&&finalDismissalRows.has(did))finalDismissalText.value=finalDismissalRows.get(did).text;
+ finalContextNote.textContent=context?'Formulário selecionado: '+api.FINAL_CONTEXTS[context]+'. Confira a fórmula autorizada para esta celebração.':'Selecione a liturgia da data para ver as sugestões do tempo litúrgico. A fórmula simples continua disponível.';
+ finalInsert.disabled=busy||!finalConfirm.checked||!finalBlessing.value||!finalDismissal.value||!finalBlessingText.value.trim()||!finalDismissalText.value.trim();
+}
+function finalChange(which){
+ finalConfirm.checked=false;
+ const select=which==='blessing'?finalBlessing:finalDismissal,rows=which==='blessing'?finalBlessingRows:finalDismissalRows,area=which==='blessing'?finalBlessingText:finalDismissalText;const row=rows.get(select.value);area.value=row?.text||'';
+ finalStatus.textContent=row?'Fórmula carregada para conferência.':'Cadastre o texto autorizado da fórmula, com PR.: e AS.:, e PR. ou DIÁCONO: no convite à bênção, quando previsto, sem orientações exclusivas do celebrante.';
+ finalRefresh();
+}
+finalBlessing.onchange=()=>finalChange('blessing');finalDismissal.onchange=()=>finalChange('dismissal');
+for(const el of [finalBlessingText,finalDismissalText])el.oninput=()=>{finalConfirm.checked=false;finalInsert.disabled=true};
+finalConfirm.onchange=finalRefresh;
+finalPanel.addEventListener('toggle',()=>{if(finalPanel.open)connectCommon()});
+finalInsert.onclick=()=>{
+ try{
+  if(!p||busy||!finalConfirm.checked)throw Error('Confira as fórmulas com o celebrante.');
+  const api=window.ScriptoriumMissalCore;
+  function choice(id,text,rows,catalog,isBlessing){
+   const row=rows.get(id)||catalog.find(x=>x.id===id);
+   if(!row)throw Error('A fórmula salva não está disponível no catálogo. Selecione e confira outra opção.');
+   return {...row,text:text.trim(),source:row.text===text.trim()?row.source:'Texto autorizado e conferido pelo usuário'};
+  }
+  const blessing=choice(finalBlessing.value,finalBlessingText.value,finalBlessingRows,api.BLESSING_CATALOG,true),dismissal=choice(finalDismissal.value,finalDismissalText.value,finalDismissalRows,api.DISMISSAL_CATALOG,false);
+  const context=api.finalRiteContext(p);
+  if(context&&[blessing,dismissal].some(x=>!['general','proper',context].includes(x.context))&&!confirm('A fórmula pertence a outro contexto litúrgico. O celebrante confirmou que ela pode ser utilizada nesta celebração?'))return;
+  const result=api.insertFinalRite(p,blessing,dismissal);
+  if(p.blocks.some(b=>b.slot?.startsWith('liturgy:final-blessing:'))&&!confirm('Atualizar os Ritos Finais já inseridos? Os demais blocos serão preservados.'))return;
+  p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);finalConfirm.checked=false;finalRefresh();finalStatus.textContent='Bênção e despedida inseridas antes do canto final. Confira e salve.';
+ }catch(e){finalStatus.textContent=e.message}
+};
+
+ function refresh(){aiRefresh();commentRefresh();greetingRefresh();finalRefresh();communionUI();if(!core)return;const value=select.value;select.replaceChildren(new Option('Selecione a oração',''));for(const x of core.list())select.append(new Option(x.title+(x.textAvailable?' · texto disponível':' · referência'),x.id));select.value=value;add.disabled=!value||!core.get(value).textAvailable;const link=$('missal-reference'),ref=value&&core.get(value).reference;link.hidden=!ref;if(ref)link.href=ref;else link.removeAttribute('href');formulaUI();}
  function session(){const current=ScriptoriumAutosave.identity();if(owner!==current){core?.clear();stopConnection();clearSanto();communionReset();owner=current;loadedOwner=null;revision=0;authorized.checked=false;refresh()}return current}
  async function load(){const c=session();if(!c)throw Error('Entre no Scriptorium primeiro.');if(core)return core;
   if(!loading)loading=fetch('missal-catalog-v1.json',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('Catálogo indisponível.');return r.json()}).then(data=>{catalogData=data;core=window.ScriptoriumMissalCore.create(data);refresh();return core}).finally(()=>{loading=null});
@@ -677,7 +741,7 @@ window.ScriptoriumAiUI=Object.freeze({refresh:aiRefresh});
  }
  const libAdmin=$('missal-library-admin'),libImportFile=$('missal-library-file'),libImportAuthorized=$('missal-library-authorized'),libImport=$('missal-library-import'),libStatus=$('missal-library-status');
  let connection=null,libraryReady=false,libraryBusy=false,libraryAdmin=false,libraryData=null;
- function stopConnection(){aiReset();commentText.value="";commentCurrent=null;commentProject=null;libraryData=null;greetingProject=null;greetingRows.clear();gText.value="";gSelect.value="";gConfirm.checked=false;connection=null;libraryReady=false;libraryBusy=false;libraryAdmin=false;libAdmin.hidden=true;libImportFile.value='';libImportAuthorized.checked=false;libImport.disabled=true}
+ function stopConnection(){finalReset();aiReset();commentText.value="";commentCurrent=null;commentProject=null;libraryData=null;greetingProject=null;greetingRows.clear();gText.value="";gSelect.value="";gConfirm.checked=false;connection=null;libraryReady=false;libraryBusy=false;libraryAdmin=false;libAdmin.hidden=true;libImportFile.value='';libImportAuthorized.checked=false;libImport.disabled=true}
  function updateLibraryButtons(){for(const id of ['missal-connect','communion-connect','communion-connect-bottom'])$(id).disabled=libraryBusy;libAdmin.hidden=!libraryAdmin;libImport.disabled=libraryBusy||!libraryAdmin||!libImportAuthorized.checked||!libImportFile.files.length}
  function libraryMessage(text){notice.textContent=text;libStatus.textContent=text;if(!core?.communionRite())communionStatus.textContent=text}
  function libraryAccept(r,c){
@@ -704,7 +768,7 @@ window.ScriptoriumAiUI=Object.freeze({refresh:aiRefresh});
   if(f.size>130000){libraryMessage('Arquivo acima do limite.');return}
   const baseRevision=revision,request={owner:c,promise:null},oldFile=f;connection=request;libraryBusy=true;updateLibraryButtons();
   try{const raw=await f.text();let data=JSON.parse(raw);if(c!==session()||connection!==request||!libImportAuthorized.checked||libImportFile.files[0]!==oldFile)throw Error('A seleção mudou.');
-   await load();if(!Array.isArray(data.items)&&data.initialGreetings!==undefined)data=window.ScriptoriumMissalCore.mergeGreetingsLibrary(libraryData,data);else if(data.initialGreetings===undefined&&libraryData?.initialGreetings)data={...data,initialGreetings:libraryData.initialGreetings};const candidate=window.ScriptoriumMissalCore.create(catalogData);candidate.importFile(JSON.stringify(data),true);
+   await load();if(!Array.isArray(data.items)&&(data.finalBlessings!==undefined||data.dismissals!==undefined))data=window.ScriptoriumMissalCore.mergeFinalLibrary(libraryData,data);if(!Array.isArray(data.items)&&data.initialGreetings!==undefined)data=window.ScriptoriumMissalCore.mergeGreetingsLibrary(libraryData,data);else if(data.initialGreetings===undefined&&libraryData?.initialGreetings)data={...data,initialGreetings:libraryData.initialGreetings};for(const key of ['finalBlessings','dismissals'])if(data[key]===undefined&&libraryData?.[key])data={...data,[key]:libraryData[key]};const candidate=window.ScriptoriumMissalCore.create(catalogData);candidate.importFile(JSON.stringify(data),true);
    if(revision>0&&!confirm('Atualizar a biblioteca comum para todos os usuários ativos? Os projetos salvos não serão alterados.'))return;
    const r=await rpc('missalLibrarySave',{authorized:true,baseRevision,data});if(c!==session()||connection!==request)return;libraryAccept(r,c);libImportFile.value='';libImportAuthorized.checked=false;libraryMessage('Biblioteca comum atualizada · revisão '+revision+'.');
   }catch(e){if(connection===request)libraryMessage(e.message)}
@@ -716,5 +780,5 @@ window.ScriptoriumAiUI=Object.freeze({refresh:aiRefresh});
  file.addEventListener('change',async()=>{const f=file.files[0],c=session();if(!f)return;try{if(!c)throw Error('Entre no Scriptorium primeiro.');if(!authorized.checked)throw Error('Confirme a autorização de uso antes de importar.');if(f.size>window.ScriptoriumMissalCore.MAX)throw Error('Arquivo muito grande.');const raw=await f.text();const service=await load();if(c!==session())return;const count=service.importFile(raw,authorized.checked);notice.textContent=count+' oração(ões) disponível(is) nesta sessão.';refresh()}catch(e){notice.textContent=e.message}finally{file.value=''}});
  add.addEventListener('click',async()=>{try{if(!session()||!p||p.kind==='poesia'||!core)throw Error('Abra um livreto litúrgico.');if(p.blocks.length>=300)throw Error('Limite de 300 blocos.');const project=p,stamp=editNo,c=session(),id=select.value;const choice=selectedPreface(id);const b=applySelectedPreface(await applyFormula(core.block(id,p.kind)),id,choice);const song=await selectedSanto();if(project!==p||stamp!==editNo||c!==session()||id!==select.value)throw Error('O projeto ou seleção mudou. Tente novamente.');const section=sectionIndex();if(section<0)throw Error('Crie a seção Liturgia Eucarística primeiro.');let at=section+1;while(at<p.blocks.length&&p.blocks[at].kind!=='section')at++;const recovery=window.ScriptoriumMissalCore.restoreMissingSanctusContinuation(p.blocks,b);if(recovery){if(!confirm('Restaurar somente a continuação ausente da oração selecionada, usando a fórmula e a aclamação atuais? O prefácio e o Santo salvos serão preservados.'))return;p.blocks=recovery.blocks;selected=recovery.selected;markDirty();renderBlocks();preview(false);notice.textContent='Continuação restaurada depois do Santo. Confira com o celebrante e salve.';return}if(p.blocks.slice(section+1,at).some(x=>x.source?.startsWith('Missal CNBB 2023 ·'))||p.blocks.some(x=>/^missal:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+(?::(?:antes-santo|depois-santo))?$/.test(x.slot||'')||/^missal-santo:/.test(x.slot||'')))throw Error('Já há uma oração do catálogo neste trecho. Use Conferir / corrigir ordem litúrgica ou revise os blocos existentes.');const next=p.blocks.slice();if(song&&p.blocks.slice(section+1,at).some(b=>b.kind==='song'&&window.ScriptoriumMissalCore.songMatchesSanctus({slot:b.slot||b.option})))throw Error('Já existe um canto do Santo nesta seção. Remova a duplicação antes de inserir.');const blocks=song?window.ScriptoriumMissalCore.splitSanctus(b,song):[b];next.splice(at,0,...blocks);if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');p.blocks=next;selected=at;markDirty();renderBlocks();preview(false);notice.textContent='Oração inserida na Liturgia Eucarística. Confira a edição, as rubricas e o texto com o celebrante.';}catch(e){notice.textContent=e.message}});
  $('logout').addEventListener('click',()=>{core?.clear();stopConnection();clearSanto();communionReset();authorized.checked=false;refresh()},{capture:true});
- window.ScriptoriumMissalPanel=Object.freeze({projectChanged:()=>{session();panel.hidden=!p||p.kind==='poesia';communionProjectChanged();aiRefresh();commentRefresh();greetingRefresh();if(!panel.hidden)connectCommon()}});
+ window.ScriptoriumMissalPanel=Object.freeze({projectChanged:()=>{session();panel.hidden=!p||p.kind==='poesia';communionProjectChanged();aiRefresh();commentRefresh();greetingRefresh();finalRefresh();if(!panel.hidden)connectCommon()}});
 })();

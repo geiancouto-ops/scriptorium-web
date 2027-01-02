@@ -249,6 +249,7 @@ function pieces(project){
     if(!match){add('dialogue',s);continue}
     const role=match[1].trim().replace(/\./g,'').toLocaleLowerCase('pt-BR');
     if(project.kind!=='poesia'&&/^(?:pr|padre|presidente|celebrante|sacerdote|cp|cc|[1-9]c|v)$/.test(role))addPresidential(match[2],speechStart);
+    else if(project.kind!=='poesia'&&b.slot?.startsWith('liturgy:final-blessing:')&&role==='pr ou diácono')add('body',match[2],false,'PR. ou DIÁCONO: ');
     else if(project.kind!=='poesia'&&/^(?:as|assembleia|povo|r|todos|catequizandos)$/.test(role))add('missal-response',match[2],false,baptismSection&&role==='todos'?'Todos: ':baptismSection&&role==='catequizandos'?'Catequizandos: ':'AS.: ');
     else add('dialogue',match[2],false,match[1]+': ');
    }
@@ -283,12 +284,13 @@ function pieces(project){
   }else{
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind==='rubric'?'rubric':'body',s)
   }
-  if(isGreeting){let first=groupStart;while(first>0&&result[first-1].keep)first--;for(let g=first;g<result.length;g++)result[g].greetingGroup=first;}
+  if(isGreeting||project.kind!=='poesia'&&b.kind==='dialogue'&&b.slot?.startsWith('liturgy:final-blessing:')){let first=groupStart;while(first>0&&result[first-1].keep)first--;for(let g=first;g<result.length;g++)result[g].greetingGroup=first;}
  }
  return result
 }
 function makePiece(p,text,continuation=false,offset=0){
  const el=node('div','se-piece se-'+p.type+(p.sanctus?' se-sanctus':'')+(continuation?' se-continuation':''));
+ if(p.prefix==='COM.: ')el.classList.add('se-commentary');
  if(p.psalmTight)el.style.paddingBottom='0';
  if(p.psalm&&p.keep)el.classList.add('se-psalm-refrain');
  if(!continuation&&p.num)el.appendChild(node('span','se-number',String(p.num)));
