@@ -387,5 +387,37 @@ function restoreMissingSanctusContinuation(blocks,block){
  return {blocks:next,selected:at};
 }
 
- const api={eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+// Texto integral fornecido diretamente por Geian; revisão do celebrante continua necessária.
+const baptismPromisesText=[
+'PR.: Para viver na liberdade dos filhos de Deus vocês renunciam ao pecado?',
+'Catequizandos: RENUNCIO!',
+'PR.: Para viver como irmãos, vocês renunciam a tudo o que causa desunião?',
+'Catequizandos: RENUNCIO!',
+'PR.: Para seguir Jesus Cristo, vocês renunciam ao demônio, autor e princípio do pecado, e a todas as suas obras e seduções?',
+'Catequizandos: RENUNCIO!',
+'PR.: Vocês creem em Deus Pai todo-poderoso, criador do céu e da terra?',
+'Todos: CREIO!',
+'PR.: Vocês creem em Jesus Cristo, seu único Filho, nosso Senhor, que foi concebido pelo poder do Espírito Santo, nasceu da Virgem Maria, padeceu e foi sepultado, ressuscitou dos mortos e subiu aos céus?',
+'Todos: CREIO!',
+'PR.: Vocês creem no Espírito Santo, na santa Igreja Católica, na comunhão dos santos, na remissão dos pecados, na ressurreição dos mortos e na vida eterna?',
+'Todos: CREIO!',
+'PR.: Esta é a nossa fé, que da Igreja recebemos e sinceramente professamos, razão de nossa alegria em Cristo, Nosso Senhor.',
+'Todos: Demos Graças a Deus.'
+].join('\n\n');
+function ensureBaptismPromises(project){
+ const no={project,changed:false};if(project?.kind!=='primeira'||!Array.isArray(project.blocks))return no;
+ const sections=project.blocks.map((b,i)=>b.kind==='section'&&riteNorm(b.title)==='renovacao das promessas batismais'?i:-1).filter(i=>i>=0);
+ if(sections.length!==1)return no;
+ const at=sections[0];let end=at+1;while(end<project.blocks.length&&project.blocks[end].kind!=='section')end++;
+ const segment=project.blocks.slice(at+1,end);
+ if(segment.some(b=>b.slot==='liturgy:baptism-promises'||(['dialogue','text','rubric'].includes(b.kind)&&b.text?.trim())))return no;
+ const empty=segment.findIndex(b=>['text','dialogue'].includes(b.kind)&&!b.text?.trim()&&riteNorm(b.title)==='renovacao das promessas batismais');
+ if(empty<0&&project.blocks.length>=300)return no;
+ const blocks=project.blocks.slice(),block={kind:'dialogue',title:'Renovação das promessas batismais',slot:'liturgy:baptism-promises',text:baptismPromisesText,source:'Texto fornecido pelo administrador · conferir com o celebrante',state:'pending'};
+ blocks.splice(empty<0?at+1:at+1+empty,empty<0?0:1,block);
+ if(JSON.stringify(blocks).length>750000)return no;
+ return {project:{...project,blocks,reviewed:false},changed:true};
+}
+
+ const api={ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

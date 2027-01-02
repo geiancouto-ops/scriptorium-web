@@ -79,7 +79,7 @@
 .se-classico.se-wide-intro .se-intro.se-tile-frame{padding:9mm 8%}
 .se-classico .se-intro.se-tile-frame .se-intro-rule{margin-top:2mm}
 
-.se-piece.se-missal-response{font-weight:700;text-align:left;color:var(--ink)}
+.se-piece.se-missal-response{font-weight:700;text-align:justify;color:var(--ink)}.se-speaker{font-weight:700;color:inherit}.se-invocation-response{font-style:italic}
 
 .se-piece.se-song-heading{color:var(--accent);text-transform:uppercase;text-align:left;font-size:calc(var(--body) + .2pt);font-weight:700;font-style:normal;line-height:1.22;margin:2mm 0 0;padding:0;white-space:pre-line}.se-piece.se-song-credit{color:var(--ink);text-align:left;font-size:calc(var(--body) - 1.2pt);line-height:1.18;font-style:normal;padding:.2mm 0 1.2mm;margin:0}.se-ed-folheto .se-song-heading .se-number{display:inline-block}
 

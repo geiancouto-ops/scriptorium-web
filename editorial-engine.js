@@ -193,12 +193,12 @@ function formattedReading(value,b){
  return {value,responses:r?[r]:[],tail:f&&r?{start:f.start,end:r.end}:null};
 }
 function pieces(project){
- const result=[];let number=0,previousSection='';
+ const result=[];let number=0,previousSection='',baptismSection=false;
  const normalizedHeading=value=>txt(value).normalize('NFC').replace(/\s+/gu,' ').toLocaleLowerCase('pt-BR');
- const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[],protectedRanges=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains,protectedRanges})};
+ const add=(type,text,keep=false,prefix='',num=0,verses=[],refrains=[],protectedRanges=[],italics=[])=>{if(txt(text)||prefix)result.push({type,text:txt(text),keep,prefix,num,verses,refrains,protectedRanges,italics})};
  for(const b of project.blocks||[]){
   if(!b||typeof b!=='object')continue;
-  if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);continue}
+  if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);baptismSection=/renovação das promessas batismais/i.test(previousSection);continue}
   const duplicate=Boolean(previousSection&&normalizedHeading(b.title)===previousSection&&!b.option);
   previousSection='';
   if(b.kind==='song'&&project.kind!=='poesia'){
@@ -224,10 +224,23 @@ function pieces(project){
    for(const group of value.split(/\r?\n\s*\r?\n/)){const a=group.match(/^\[(RUBRICA|ASSEMBLEIA|PRESIDENTE)\]\s+([\s\S]+)$/u);
     if(!a){add('dialogue',group);nextAssembly=false;continue}
     if(a[1]==='RUBRICA'){const lines=a[2].split(/\r?\n/).filter(l=>!/^\s*_{3,}\s*$/.test(l));if(lines.some(l=>/^\s*A assembleia aclama:\s*$/iu.test(l))){nextAssembly=true;const remaining=lines.filter(l=>!/^\s*A assembleia aclama:\s*$/iu.test(l)).join(' ').trim();if(remaining&&!celebrantOnly(remaining))add('rubric',remaining);continue;}const rubric=lines.join(' ').trim();if(rubric&&!celebrantOnly(rubric))add('rubric',rubric);nextAssembly=false;continue;}
-    add(a[1]==='ASSEMBLEIA'||nextAssembly?'missal-response':'body',a[2].replace(/\r?\n/g,' '));nextAssembly=false;
+    const response=a[1]==='ASSEMBLEIA'||nextAssembly;
+    const spoken=a[2].replace(/\r?\n/g,' ').replace(/^\s*(?:(?:CP|CC|[1-9]C)(?:\s+ou\s+(?:CP|CC|[1-9]C))?(?=[\s:])\s*[:.]?\s*|[VR]\.\s*|(?:PR|AS)\.?\s*:\s*)/iu,'').trim();
+    if(response&&b.slot==='missal:communion:lamb'){
+     const invocations=spoken.split(/(?=Cordeiro de Deus,)/iu).map(x=>x.trim()).filter(Boolean);
+     const endings=invocations.map((x,i)=>x.match(i===2?/dai-nos a paz(?=[.!?]?\s*$)/iu:/tende piedade de nós(?=[.!?]?\s*$)/iu));
+     if(invocations.length===3&&endings.every(Boolean)){invocations.forEach((x,i)=>add('missal-response',x,false,'AS.: ',0,[],[],[],[{start:endings[i].index,end:endings[i].index+endings[i][0].length}]));nextAssembly=false;continue}
+    }
+    add(response?'missal-response':'body',spoken,false,response?'AS.: ':'PR.: ');nextAssembly=false;
    }
-  }else if(b.kind==='dialogue'){
-   for(let s of value.split(/\r?\n/)){let match=s.match(/^([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- ]{1,24}:)\s*(.*)$/iu);if(match)add('dialogue',match[2],false,match[1]+' ');else add('dialogue',s)}
+  }else if(b.kind==='dialogue'||(project.kind!=='poesia'&&b.kind==='text'&&/^\s*(?:PR\.?\s*:|AS\.?\s*:|Padre:|Presidente:|Assembleia:|Todos:|Catequizandos:)/imu.test(value))){
+   for(let s of value.split(/\r?\n/)){let match=s.match(/^\s*([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- 0-9]{1,24}):\s*(.*)$/iu);
+    if(!match){add('dialogue',s);continue}
+    const role=match[1].trim().replace(/\./g,'').toLocaleLowerCase('pt-BR');
+    if(project.kind!=='poesia'&&/^(?:pr|padre|presidente|celebrante|sacerdote|cp|cc|[1-9]c|v)$/.test(role))add('body',match[2],false,'PR.: ');
+    else if(project.kind!=='poesia'&&/^(?:as|assembleia|povo|r|todos|catequizandos)$/.test(role))add('missal-response',match[2],false,baptismSection&&role==='todos'?'Todos: ':baptismSection&&role==='catequizandos'?'Catequizandos: ':'AS.: ');
+    else add('dialogue',match[2],false,match[1]+': ');
+   }
   }else if(b.kind==='reading'||b.kind==='song'){
    const formatted=project.kind!=='poesia'&&b.kind==='reading'?formattedReading(value,b):{value,responses:[]};
    value=formatted.value;
@@ -255,17 +268,18 @@ function pieces(project){
 function makePiece(p,text,continuation=false,offset=0){
  const el=node('div','se-piece se-'+p.type+(continuation?' se-continuation':''));
  if(!continuation&&p.num)el.appendChild(node('span','se-number',String(p.num)));
- if(!continuation&&p.prefix)el.appendChild(node('strong','',p.prefix));
- const ranges=[...(p.verses||[]).map(v=>({...v,tag:'sup',cls:'se-verse'})),...(p.refrains||[]).map(v=>({...v,tag:'strong',cls:'se-refrain'}))].sort((a,b)=>a.start-b.start);
+ if(!continuation&&p.prefix)el.appendChild(node('strong',p.type==='body'||p.type==='missal-response'?'se-speaker':'',p.prefix));
+ const spoken=p.prefix&&(p.type==='body'||p.type==='missal-response')?node('span','se-spoken-text'):el;if(spoken!==el)el.appendChild(spoken);
+ const ranges=[...(p.verses||[]).map(v=>({...v,tag:'sup',cls:'se-verse'})),...(p.refrains||[]).map(v=>({...v,tag:'strong',cls:'se-refrain'})),...(p.italics||[]).map(v=>({...v,tag:'em',cls:'se-invocation-response'}))].sort((a,b)=>a.start-b.start);
  let cursor=0;
  for(const v of ranges){
   let start=v.start-offset,end=v.end-offset;if(end<=0||start>=text.length)continue;
   if(v.tag==='sup'&&(start<0||end>text.length))continue;
   start=Math.max(cursor,start);end=Math.min(end,text.length);if(end<=start)continue;
-  el.appendChild(document.createTextNode(text.slice(cursor,start)));
-  el.appendChild(node(v.tag,v.cls,text.slice(start,end)));cursor=end;
+  spoken.appendChild(document.createTextNode(text.slice(cursor,start)));
+  spoken.appendChild(node(v.tag,v.cls,text.slice(start,end)));cursor=end;
  }
- el.appendChild(document.createTextNode(text.slice(cursor)));
+ spoken.appendChild(document.createTextNode(text.slice(cursor)));
  return el
 }
 // Use the selected celebration for the same calendar date, never stale liturgy.
