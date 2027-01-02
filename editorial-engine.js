@@ -341,12 +341,163 @@ function liturgicalDateLine(project){
  if(color)line+=(line.includes(' | ')?' • ':' | • ')+'Cor Litúrgica '+color.charAt(0).toUpperCase()+color.slice(1);
  return line;
 }
+// Shared conservative SVG verifier. Accept only static, self-contained vector
+// geometry. Never inject the XML into DOM: it is used solely as image data.
+function frameSvgValidate(raw){
+ if(typeof raw!=='string'||!raw.length||raw.length>2000000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f&]/u.test(raw))return false;
+ const tags=new Set(['svg','g','defs','path','rect','circle','ellipse','line','polyline','polygon','linearGradient','radialGradient','stop','clipPath','style','metadata','title','desc']);
+ const shapes=new Set(['path','rect','circle','ellipse','line','polyline','polygon']);
+ const ids=new Map(),refs=[],stack=[],selectorNames=new Set();
+ const id=/^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$/;
+ const cssClass=/^[A-Za-z_][A-Za-z0-9_-]{0,127}$/;
+ const numberRE='[-+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][-+]?[0-9]+)?';
+ const number=new RegExp('^('+numberRE+')(?:px|pt|pc|mm|cm|in|%)?$');
+ const plainNumber=new RegExp('^'+numberRE+'$');
+ const listRE=new RegExp('^(?:'+numberRE+')(?:[ ,]+(?:'+numberRE+'))*$');
+ const tokenRE=new RegExp(numberRE,'g');
+ const isNum=value=>{const m=number.exec(value);return !!m&&Number.isFinite(+m[1])&&Math.abs(+m[1])<=10000000};
+ const unitSize=v=>{const m=number.exec(v);if(!m||+m[1]<=0)return false;const scale={mm:96/25.4,cm:96/2.54,pt:96/72,pc:16,in:96,px:1};const unit=v.slice(m[1].length);return unit!=='%'&&Number.isFinite(+m[1])&&+m[1]*(scale[unit]||1)<=12000};
+ const isList=v=>listRE.test(v)&&v.split(/[ ,]+/).every(n=>Number.isFinite(+n)&&Math.abs(+n)<=10000000);
+ const exact=(v,...a)=>a.includes(v);
+ function ref(value,type){const m=/^url\(\s*#([A-Za-z_][A-Za-z0-9_.:-]{0,127})\s*\)$/.exec(value);if(!m)return false;refs.push({id:m[1],type});return true}
+ function paint(v){return /^#[a-fA-F0-9]{3}(?:[a-fA-F0-9]{1}|[a-fA-F0-9]{3}|[a-fA-F0-9]{5})?$/.test(v)||/^[A-Za-z]{1,30}$/.test(v)||/^(?:rgba?|hsla?)\(\s*[-+0-9.% ,/]+\s*\)$/.test(v)||ref(v,'gradient')}
+ function transform(v){if(!v||v.length>3000)return false;let p=0;
+  while(p<v.length){const rest=v.slice(p),m=/^(matrix|translate|scale|rotate|skewX|skewY)\(\s*([^()]*)\)\s*,?\s*/.exec(rest);if(!m)return false;const args=m[2].trim().split(/[\s,]+/);if(!args.every(x=>plainNumber.test(x)&&Number.isFinite(+x)&&Math.abs(+x)<=10000000))return false;const len=args.length;if(!(m[1]==='matrix'?len===6:m[1]==='translate'||m[1]==='scale'?len===1||len===2:m[1]==='rotate'?len===1||len===3:len===1))return false;p+=m[0].length}
+  return true;
+ }
+ function prop(k,v){
+  switch(k){
+   case 'fill':case 'stroke':case 'stop-color':case 'color': return paint(v);
+   case 'stroke-width':case 'stroke-miterlimit':case 'stroke-dashoffset':case 'opacity':case 'fill-opacity':case 'stroke-opacity':case 'stop-opacity':return isNum(v);
+   case 'stroke-dasharray':return v==='none'||isList(v);
+   case 'fill-rule':case 'clip-rule':return exact(v,'evenodd','nonzero');
+   case 'stroke-linecap':return exact(v,'butt','round','square');
+   case 'stroke-linejoin':return exact(v,'miter','round','bevel','miter-clip','arcs');
+   case 'shape-rendering':return exact(v,'auto','optimizeSpeed','crispEdges','geometricPrecision');
+   case 'text-rendering':return exact(v,'auto','optimizeSpeed','optimizeLegibility','geometricPrecision');
+   case 'image-rendering':return exact(v,'auto','optimizeSpeed','optimizeQuality','pixelated','crisp-edges');
+   case 'color-interpolation':return exact(v,'auto','sRGB','linearRGB');
+   case 'visibility':return exact(v,'visible','hidden','collapse');
+   case 'display':return exact(v,'inline','block','none');
+   case 'vector-effect':return exact(v,'none','non-scaling-stroke');
+   case 'paint-order':return /^(?:normal|(?:fill|stroke|markers)(?:\s+(?:fill|stroke|markers)){0,2})$/.test(v);
+   default:return false;
+  }
+ }
+ function declarations(s){
+  if(s.length>20000||/[{}<>\\@!]/.test(s))return false;
+  const pairs=s.trim().split(';').map(v=>v.trim()).filter(Boolean);if(!pairs.length)return false;
+  return pairs.every(pair=>{const i=pair.indexOf(':');if(i<1)return false;return prop(pair.slice(0,i).trim(),pair.slice(i+1).trim())})
+ }
+ function stylesheet(s){
+  s=s.trim();if(s.startsWith('<![CDATA[')&&s.endsWith(']]>'))s=s.slice(9,-3).trim();
+  if(!s||s.length>100000||/[<>\\@!]/.test(s))return false;
+  while(s.length){
+   const r=/^([^{}]+)\{([^{}]*)\}/.exec(s);if(!r)return false;
+   const selectors=r[1].trim().split(',').map(x=>x.trim());
+   if(selectors.some(x=>x[0]!=='.'||!cssClass.test(x.slice(1)))||!declarations(r[2]))return false;
+   for(const name of selectors)selectorNames.add(name.slice(1));s=s.slice(r[0].length).trim();
+  }return true;
+ }
+ function attr(tag,k,value){
+  const v=value.trim();
+  if(!v&&k!=='d'||/[<>\\@]/.test(v))return false;
+  if(k==='id'){if(!id.test(v)||ids.has(v))return false;ids.set(v,tag);return true}
+  if(k==='class')return v.length<=1000&&v.split(/\s+/).every(c=>cssClass.test(c));
+  if(k==='style')return declarations(v);
+  if(k==='transform')return (shapes.has(tag)||['g','clipPath'].includes(tag))&&transform(v);
+  if(k==='clip-path')return !stack.includes('clipPath')&&(shapes.has(tag)||tag==='g')&&(v==='none'||ref(v,'clipPath'));
+  if(prop(k,v))return true;
+  if(tag==='svg'){
+   if(k==='xmlns')return v==='http://www.w3.org/2000/svg';
+   if(k==='xmlns:xlink')return v==='http://www.w3.org/1999/xlink';
+   if(k==='version')return exact(v,'1.0','1.1','2.0');
+   if(k==='xml:space')return exact(v,'default','preserve');
+   if(k==='width'||k==='height')return unitSize(v);
+   if(k==='viewBox'){if(!isList(v))return false;const a=v.split(/[ ,]+/).map(Number);return a.length===4&&a[2]>0&&a[3]>0}
+   if(k==='preserveAspectRatio')return /^(?:none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max)(?:\s+(?:meet|slice))?)$/.test(v);
+  }
+  if(tag==='style'&&k==='type')return v==='text/css';
+  if(k==='d'&&tag==='path'){
+   if(!v.length||!/^[MmZzLlHhVvCcSsQqTtAa0-9.+\-eE,\s]+$/.test(v))return false;
+   let match;tokenRE.lastIndex=0;while((match=tokenRE.exec(v))!==null){if(!Number.isFinite(+match[0])||Math.abs(+match[0])>10000000)return false}return true;
+  }
+  if(k==='points'&&['polygon','polyline'].includes(tag))return isList(v);
+  if(['linearGradient','radialGradient'].includes(tag)){
+   if(k==='gradientUnits')return exact(v,'userSpaceOnUse','objectBoundingBox');
+   if(k==='gradientTransform')return transform(v);
+   if(k==='spreadMethod')return exact(v,'pad','reflect','repeat');
+   if((tag==='linearGradient'?['x1','x2','y1','y2']:['cx','cy','fx','fy','r','fr']).includes(k))return isNum(v);
+  }
+  if(tag==='stop'&&k==='offset')return isNum(v);
+  if(tag==='clipPath'&&k==='clipPathUnits')return exact(v,'userSpaceOnUse','objectBoundingBox');
+  const geom={rect:['x','y','width','height','rx','ry'],circle:['cx','cy','r'],ellipse:['cx','cy','rx','ry'],line:['x1','x2','y1','y2']};
+  return Object.hasOwn(geom,tag)&&geom[tag].includes(k)&&isNum(v);
+ }
+ function allowedChild(parent,child){
+  if(!parent)return child==='svg';
+  if(child==='svg')return false;
+  if(parent==='svg'||parent==='g')return shapes.has(child)||['g','defs','title','desc','metadata','style'].includes(child);
+  if(parent==='defs')return ['linearGradient','radialGradient','clipPath','style','metadata'].includes(child);
+  if(parent==='linearGradient'||parent==='radialGradient')return child==='stop';
+  if(parent==='clipPath')return shapes.has(child)||child==='g';
+  return false;
+ }
+ let xml=raw.replace(/^\uFEFF/,'').trim(),pos=0,root=false,closed=false,nodes=0;
+ if(xml.startsWith('<?xml')){const decl=/^<\?xml\s+version\s*=\s*(?:"1[.]0"|'1[.]0')(?:\s+encoding\s*=\s*(?:"utf-8"|'utf-8'))?(?:\s+standalone\s*=\s*(?:"(?:yes|no)"|'(?:yes|no)'))?\s*\?>/i.exec(xml);if(!decl)return false;pos=decl[0].length}
+ while(pos<xml.length){
+  const skip=/^\s+/.exec(xml.slice(pos));if(skip){pos+=skip[0].length;continue}
+  if(xml.startsWith('<!--',pos)){const end=xml.indexOf('-->',pos+4);if(end<0||xml.slice(pos+4,end).includes('--'))return false;pos=end+3;continue}
+  if(xml[pos]!=='<'){
+   if(!['title','desc','metadata'].includes(stack[stack.length-1]))return false;
+   const end=xml.indexOf('<',pos);if(end<0||end-pos>3000)return false;pos=end;continue;
+  }
+  if(xml.startsWith('</',pos)){
+   const r=/^<\/([A-Za-z][A-Za-z0-9]*)\s*>/.exec(xml.slice(pos));if(!r||stack.pop()!==r[1])return false;pos+=r[0].length;if(!stack.length)closed=true;continue;
+  }
+  if(closed||++nodes>20000)return false;
+  const end=xml.indexOf('>',pos+1);if(end<0)return false;let inner=xml.slice(pos+1,end),self=inner.endsWith('/');
+  if(self)inner=inner.slice(0,-1);
+  const m=/^([A-Za-z][A-Za-z0-9]*)(?=\s|$)/.exec(inner);if(!m)return false;const tag=m[1];
+  const parent=stack[stack.length-1];if(!tags.has(tag)||!allowedChild(parent,tag)||stack.length>=64)return false;
+  let s=inner.slice(m[0].length);const attrs=new Map();
+  while(s.length){const a=/^\s+([A-Za-z][A-Za-z0-9_:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(s);if(!a){if(/^\s*$/.test(s))break;return false}
+   const k=a[1],v=a[2]??a[3];if(attrs.has(k)||!attr(tag,k,v))return false;attrs.set(k,v);s=s.slice(a[0].length);
+  }
+  if(tag==='svg'){if(root||attrs.get('xmlns')!=='http://www.w3.org/2000/svg'||!attrs.has('viewBox')&&(!attrs.has('width')||!attrs.has('height')))return false;root=true}
+  pos=end+1;
+  if(tag==='style'){
+   if(self)return false;const close=xml.indexOf('</style>',pos);if(close<0||!stylesheet(xml.slice(pos,close)))return false;pos=close+8;continue;
+  }
+  if(!self)stack.push(tag);else if(!stack.length)closed=true;
+ }
+ if(!root||!closed||stack.length)return false;
+ for(const r of refs){const target=ids.get(r.id);if(r.type==='gradient'?!['linearGradient','radialGradient'].includes(target):target!==r.type)return false}
+ return true;
+}
+
+function frameSvgDataValid(data){
+ const prefix='data:image/svg+xml;base64,';
+ if(typeof data!=='string'||!data.startsWith(prefix)||data.length>prefix.length+Math.ceil(2000000/3)*4)return false;
+ const encoded=data.slice(prefix.length);if(encoded.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return false;
+ try{
+  const binary=atob(encoded);if(binary.length>2000000||btoa(binary)!==encoded)return false;
+  const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+  const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  return frameSvgValidate(raw);
+ }catch(_){return false;}
+}
+
+const frameArts={"azul":"azulejos-dourado-74fc7829d955.svg","vinho":"azulejos-vinho-4f5705795ab5.svg","verde":"azulejos-verde-ada6239ecbdf.svg","dourado":"azulejos-dourado-bc379fa675ac.svg"};
+function frameArt(theme){return frameArts[theme]||frameArts.azul}
 function intro(project,title,editorialStyle){
  const wrap=node('div','se-piece se-intro');
- if(project.kind!=='poesia'&&editorialStyle==='classico'){
+ const frame=project.frame,choice=frame?.id||'auto';
+ if(choice==='tile'||choice==='auto'&&project.kind!=='poesia'&&editorialStyle==='classico'||/^[a-f0-9]{64}$/.test(choice)&&(safeImg(frame.data)||frameSvgDataValid(frame.data))){
   wrap.classList.add('se-tile-frame');
-  const art=node('img','se-tile-frame-art');art.alt='';art.setAttribute('aria-hidden','true');art.src='azulejos-dourado-74fc7829d955.svg';wrap.append(art);
- }
+  const art=node('img','se-tile-frame-art');art.alt='';art.setAttribute('aria-hidden','true');art.src=/^[a-f0-9]{64}$/.test(choice)?frame.data:frameArt(project.theme);wrap.append(art);
+ }else if(choice==='simple')wrap.classList.add('se-frame-simple');
+ else if(choice==='none')wrap.classList.add('se-frame-none');
  const crest=image(project.crest||project.brasao,'se-intro-crest','Brasão');if(crest)wrap.append(crest);
  wrap.append(node('h1','',title));
  const parish=txt(project.parish),dateLine=liturgicalDateLine(project);
@@ -435,6 +586,8 @@ function render(project,target,options={}){
  function tryAdd(el){currentCol.append(el);if(fits())return true;el.remove();return false}
  function testElements(elements){for(let el of elements)currentCol.append(el);const pass=fits();for(let el of elements)el.remove();return pass}
  const data=pieces(project);
+ const pageBreaks=new Set();let inCatechesis=false;
+ if(project.kind!=='poesia')for(let k=0;k<data.length;k++){const part=data[k];if(part.type!=='section')continue;const isCatechesis=/^catequese(?: eucaristica)?$/.test(part.text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase());if(isCatechesis||inCatechesis)pageBreaks.add(k);inCatechesis=isCatechesis;}
  newPage();
  const heading=intro(project,title,editorialStyle);
  if(format!=='a5'&&columns>1){sheet.classList.add('se-wide-intro');sheet.insertBefore(heading,sheet.querySelector('.se-main'));const art=heading.querySelector('.se-intro-art');if(art&&format==='folheto'){const panel=node('div','se-column-art');panel.append(art);if(!tryAdd(panel))throw new Error('A ilustração não cabe na primeira coluna.')}if(currentCol.clientHeight<120)throw new Error('Cabeçalho demasiado alto. Reduza o título ou a arte.');}
@@ -477,6 +630,7 @@ function render(project,target,options={}){
  }
  for(let i=0;i<data.length;i++){
    const p=data[i];
+   if(pageBreaks.has(i)&&sheet.querySelector('.se-column > *, .se-intro'))newPage();
    // A complete baptismal renewal deserves its own logical page if it fits at full size.
    if(project.kind!=='poesia'&&columns===1&&p.type==='section'&&p.text.normalize('NFC').trim().toLocaleLowerCase('pt-BR')==='renovação das promessas batismais'){
     let j=i+1;while(j<data.length&&data[j].type!=='section')j++;
@@ -507,8 +661,8 @@ function render(project,target,options={}){
    }
    if(!p.keep){split(p);continue}
    let j=i,chain=[];
-   while(j<data.length&&data[j].keep){chain.push(makePiece(data[j],data[j].text));j++}
-   const probe=chain.slice();if(j<data.length)probe.push(bodySample(data[j],chain));
+   while(j<data.length&&data[j].keep&&(j===i||!pageBreaks.has(j))){chain.push(makePiece(data[j],data[j].text));j++}
+   const probe=chain.slice();if(j<data.length&&!pageBreaks.has(j))probe.push(bodySample(data[j],chain));
    if(!testElements(probe)&&currentCol.childElementCount)advance();
    if(!testElements(probe))warnings.push('Um conjunto longo de títulos precisou ser dividido.');
    for(;i<j;i++){if(!tryAdd(chain[i-(j-chain.length)]))split(data[i]);}
@@ -535,5 +689,5 @@ function render(project,target,options={}){
  }
  return result;
 }
-window.ScriptoriumEditorial={render,pieces,prepareFonts};
+window.ScriptoriumEditorial={render,pieces,prepareFonts,frameArt};
 })();

@@ -101,3 +101,16 @@
 .se-piece.se-gospel.se-gospel-start,.se-column>.se-gospel:first-child{padding-top:1.8mm}
 .se-piece.se-gospel.se-gospel-end{padding-bottom:2mm}
 .se-gospel+.se-piece:not(.se-gospel){margin-top:2mm}
+
+/* The artwork is the same independent decoration in all editorial styles. */
+.se-sheet .se-intro.se-tile-frame{position:relative;isolation:isolate;border:0;background:transparent;padding:8mm 8% 8mm;min-height:40mm;margin:1mm 0 3mm;overflow:visible}
+.se-sheet .se-intro.se-tile-frame::before,.se-sheet .se-intro.se-tile-frame::after{display:none}
+.se-sheet .se-intro.se-tile-frame .se-intro-meta{overflow-wrap:anywhere}
+.se-sheet.se-wide-intro .se-intro.se-tile-frame .se-intro-crest{position:static;inset:auto}
+.se-sheet.se-wide-intro .se-intro.se-tile-frame{padding:9mm 8%}
+.se-sheet .se-intro.se-frame-simple{position:relative;border:1pt double var(--accent);background:transparent;margin:1mm 0 3mm;padding:4mm}
+.se-sheet .se-intro.se-frame-simple::before,.se-sheet .se-intro.se-frame-simple::after{content:"";display:block;position:absolute;top:-1.5mm;width:3mm;height:3mm;background:white;border:.6pt solid var(--accent);transform:rotate(45deg)}
+.se-sheet .se-intro.se-frame-simple::before{left:4mm}
+.se-sheet .se-intro.se-frame-simple::after{right:4mm}
+.se-sheet .se-intro.se-frame-none{background:transparent;border:0}
+.se-sheet .se-intro.se-frame-none::before,.se-sheet .se-intro.se-frame-none::after{display:none}
