@@ -472,6 +472,22 @@ function render(project,target,options={}){
  }
  for(let i=0;i<data.length;i++){
    const p=data[i];
+   // A complete baptismal renewal deserves its own logical page if it fits at full size.
+   if(project.kind!=='poesia'&&columns===1&&p.type==='section'&&p.text.normalize('NFC').trim().toLocaleLowerCase('pt-BR')==='renovação das promessas batismais'){
+    let j=i+1;while(j<data.length&&data[j].type!=='section')j++;
+    const items=data.slice(i,j);
+    if(items.some(x=>x.type==='missal-response'&&x.prefix==='Todos: ')&&!items.some(x=>x.type==='pending')){
+     const group=items.map(x=>makePiece(x,x.text));
+     for(const el of group)currentCol.append(el);
+     const first=group[0],last=group.at(-1),firstStyle=getComputedStyle(first),lastStyle=getComputedStyle(last);
+     const required=last.getBoundingClientRect().bottom-first.getBoundingClientRect().top+parseFloat(firstStyle.marginTop||0)+parseFloat(lastStyle.marginBottom||0);
+     for(const el of group)el.remove();
+     if(required<=currentCol.clientHeight+1){
+      if(currentCol.childElementCount)newPage();
+      if(testElements(group)){group.forEach(el=>currentCol.append(el));i=j-1;if(j<data.length)newPage();continue;}
+     }
+    }
+   }
    // Prefer to keep the complete initial greeting under its title. Measure actual content; never shrink it.
    if(p.greetingGroup===i){
     let j=i;const group=[];while(j<data.length&&data[j].greetingGroup===p.greetingGroup){group.push(makePiece(data[j],data[j].text));j++;}
