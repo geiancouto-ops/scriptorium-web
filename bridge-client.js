@@ -15,26 +15,27 @@
   if(e.origin!==expectedOrigin||!e.source||!e.data||typeof e.data!=='object')return;
   const m=e.data;if(m.protocol!==protocol||m.channel!==channel)return;
   if(m.type==='READY'&&!peer&&!failed&&inFrame(e.source)){
-   peer=e.source;peer.postMessage({protocol,channel,type:'ACK'},expectedOrigin);ready?.resolve();return;
+   peer=e.source;announce("ready");peer.postMessage({protocol,channel,type:'ACK'},expectedOrigin);ready?.resolve();return;
   }
   if(e.source!==peer||m.type!=='RESULT')return;
   const op=pending.get(m.id);if(!op)return;pending.delete(m.id);clearTimeout(op.timer);
   if(m.result?.ok)op.resolve(m.result);
   else op.reject(Object.assign(new Error(m.result?.error?.message||'Falha no servidor.'),{code:m.result?.error?.code,retryAfter:m.result?.error?.code==='RATE_LIMIT'&&Number.isInteger(m.result.error.retryAfter)&&m.result.error.retryAfter>0&&m.result.error.retryAfter<=86400?m.result.error.retryAfter:undefined}));
  });
+ const announce=phase=>window.dispatchEvent(new CustomEvent('scriptorium:connection',{detail:phase}));
  function connect(){
   if(peer)return Promise.resolve();
   if(ready&&!failed)return ready.promise;
   if(frame){frame.remove();frame=null;}
-  failed=false;
+  failed=false;announce("connecting");
   let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});
-  const timer=setTimeout(()=>{failed=true;reject(new Error('Não foi possível conectar ao Scriptorium. Tente novamente.'))},25000);
+  const timer=setTimeout(()=>{failed=true;announce("error");reject(new Error('Não foi possível conectar ao Scriptorium. Tente novamente.'))},25000);
   ready={promise,resolve:()=>{clearTimeout(timer);resolve()}};
   try{
    const u=new URL(endpoint);if(u.protocol!=='https:'||u.hostname!=='script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname)||u.search||u.hash)throw Error('Endereço de conexão inválido.');
    u.searchParams.set('bridge','1');u.searchParams.set('origin',location.origin);u.searchParams.set('channel',channel);
    frame=document.createElement('iframe');frame.title='Conexão segura com Scriptorium';frame.style.cssText='position:fixed;width:1px;height:1px;border:0;bottom:0;left:0;opacity:0;pointer-events:none';frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;frame.referrerPolicy='strict-origin-when-cross-origin';if('credentialless' in frame)frame.credentialless=true;frame.src=u.href;document.body.append(frame);
-  }catch(e){clearTimeout(timer);failed=true;reject(e)}
+  }catch(e){clearTimeout(timer);failed=true;announce("error");reject(e)}
   return promise;
  }
  window.ScriptoriumRPC=async(method,...args)=>{
