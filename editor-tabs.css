@@ -106,7 +106,7 @@
  .project-card-actions,.draft-actions,.admin-actions,.sc-backup-actions,.songs-admin-tools{gap:6px;align-items:stretch}
  .project-card-actions button.sc-action,.draft-actions button.sc-action,.admin-actions button.sc-action{white-space:normal;min-height:44px;flex:1 1 auto}
  #editor details.section>button.sc-action{margin:3px 4px 3px 0}
- #editor details.section>button.sc-action[id$="-insert"],#editorial-ai-generate,#editorial-ai-use{border-color:#b59463;color:var(--ink)}
+ #editor details.section>button.sc-action[id$="-insert"]:not(.primary),#editorial-ai-generate:not(.primary),#editorial-ai-use:not(.primary){border-color:#b59463;color:var(--ink)}
 }
 @media screen and (max-width:700px){
  #editor .block-head{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
