@@ -344,6 +344,51 @@ function composeCommunion(blocks,rite,opts={}){
  return {blocks:result,selected:at+1};
 }
 
+// An explicit per-booklet choice, persisted as an ordinary rubric in the
+// project schema. Source prayer texts are retained; only the printed view changes.
+const omissionSlot='liturgy:eucharistic-prayer:omit-booklet';
+const omissionNote='A Oração Eucarística é proclamada pelo presidente da celebração.';
+const omissionMarker=b=>b?.kind==='rubric'&&b.slot===omissionSlot;
+const eucharisticSections=blocks=>blocks.map((b,i)=>b.kind==='section'&&riteNorm(b.title)==='liturgia eucaristica'?i:-1).filter(i=>i>=0);
+const sectionEnd=(blocks,i)=>{let end=i+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;return end};
+function bookletOmissionActive(project){return project?.kind!=='poesia'&&Array.isArray(project?.blocks)&&project.blocks.some(omissionMarker)}
+function bookletOmissionAvailable(project){return project?.kind!=='poesia'&&Array.isArray(project?.blocks)&&(bookletOmissionActive(project)||eucharisticSections(project.blocks).length===1)}
+function omittedEucharisticText(b){
+ if(!b||!['dialogue','text','rubric'].includes(b.kind)||omissionMarker(b))return false;
+ if(/^missal:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+(?::(?:antes-santo|depois-santo))?$/.test(b.slot||''))return true;
+ if(b.slot)return false;
+ return /^(?:oracao eucaristica(?:\s+(?:[ivxlcdm]+|[1-9]\d*|da reconciliacao|para diversas circunstancias|para criancas)(?:\b.*)?)?|prefacio(?:\s+(?:da oracao eucaristica|proprio)(?:\b.*)?)?|continuacao da oracao eucaristica(?:\b.*)?)$/.test(riteNorm(b.title));
+}
+function setBookletOmission(project,on){
+ const blocks=project.blocks.filter(b=>!omissionMarker(b));
+ if(!on)return {...project,blocks};
+ if(project.kind==='poesia')throw Error('A opção é destinada aos livretos litúrgicos.');
+ const l=eucharisticSections(blocks);
+ if(l.length!==1)throw Error('Confira o título da seção Liturgia Eucarística.');
+ if(blocks.length>=300)throw Error('Limite de 300 blocos. Remova um bloco opcional antes de continuar.');
+ blocks.splice(sectionEnd(blocks,l[0]),0,{kind:'rubric',title:'',text:omissionNote,slot:omissionSlot,state:'ready'});
+ return {...project,blocks};
+}
+function bookletOmissionProjection(project){
+ if(!bookletOmissionActive(project))return {project,errors:[],warnings:[]};
+ const source=project.blocks,l=eucharisticSections(source),errors=[];
+ if(l.length!==1)errors.push('Confira o título da seção Liturgia Eucarística.');
+ const communion=source.map((b,i)=>b.kind==='section'&&/^rito (?:da|de) comunhao$/.test(riteNorm(b.title))?i:-1).filter(i=>i>=0);
+ if(communion.length>1||l.length===1&&communion.length===1&&l[0]>=communion[0])errors.push('Rito da Comunhão deve vir depois da Liturgia Eucarística.');
+ const santos=source.map((b,i)=>({b,i})).filter(({b})=>b.kind==='song'&&(/^missal-santo:/.test(b.slot||'')||/^(?:santo|sanctus)$/.test(riteNorm(b.option||b.title))));
+ if(santos.length>1)errors.push('Há mais de um Santo no livreto. Confira qual canto deve permanecer.');
+ if(l.length===1&&santos.some(({i})=>i<=l[0]||i>=sectionEnd(source,l[0])))errors.push('O Santo deve estar na seção Liturgia Eucarística.');
+ if(errors.length)return {project,errors,warnings:[]};
+ const blocks=source.filter(b=>!omissionMarker(b)&&!omittedEucharisticText(b)).map(b=>{
+  if(b.kind==='song'&&/^missal-santo:/.test(b.slot||'')){
+   const x={...b,option:b.option||'Santo'};delete x.slot;return x;
+  }
+  return b;
+ });
+ const li=eucharisticSections(blocks)[0];
+ blocks.splice(sectionEnd(blocks,li),0,{kind:'rubric',title:'',text:omissionNote,slot:omissionSlot,state:'ready'});
+ return {project:{...project,blocks},errors:[],warnings:['Oração Eucarística omitida intencionalmente do livreto; o celebrante a proclamará.']};
+}
 function eucharisticSequence(blocks){
  const fail=s=>({blocks,changed:false,errors:[s]}),ok=(next=blocks)=>({blocks:next,changed:next!==blocks,errors:[]});
  const type=b=>{const q=/^missal:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)(?::(antes-santo|depois-santo))?$/.exec(b?.slot||'');if(q&&b.kind==='dialogue')return {id:q[1],part:q[2]||'whole'};const s=/^missal-santo:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)$/.exec(b?.slot||'');return s&&b.kind==='song'?{id:s[1],part:'santo'}:null};
@@ -677,5 +722,5 @@ function insertCatechesis(blocks,value,kind){
  return {blocks:next,selected:start+1};
 }
 
- const api={insertCatechesis,FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+ const api={insertCatechesis,FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,bookletOmissionActive,bookletOmissionAvailable,setBookletOmission,bookletOmissionProjection,omittedEucharisticText,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
