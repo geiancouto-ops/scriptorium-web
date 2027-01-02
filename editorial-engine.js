@@ -255,7 +255,7 @@ function pieces(project){
     const bold=refrains.filter(r=>r.start<end&&r.end>offset).map(r=>({start:Math.max(offset,r.start)-offset,end:Math.min(end,r.end)-offset}));
     const tail=formatted.tail;
     const protectedRanges=[];if(tail&&tail.start>=offset&&tail.end<=end){const local=tail.start-offset,words=[...part.slice(0,local).matchAll(/\S+/gu)];const start=words.length?words[Math.max(0,words.length-12)].index:local;protectedRanges.push({start,keepUntil:tail.end-offset});}
-    add(b.kind,part,false,'',0,spans,bold,protectedRanges);
+    add(b.kind,part,false,'',0,spans,bold,protectedRanges);if(b.kind==='song'&&project.kind!=='poesia'&&(/^missal-santo:/.test(b.slot||'')||/^(?:santo|sanctus)$/iu.test(txt(b.option).trim())))result.at(-1).sanctus=true;
    }
   }else if(b.kind==='poem'){
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind,s)
@@ -266,7 +266,7 @@ function pieces(project){
  return result
 }
 function makePiece(p,text,continuation=false,offset=0){
- const el=node('div','se-piece se-'+p.type+(continuation?' se-continuation':''));
+ const el=node('div','se-piece se-'+p.type+(p.sanctus?' se-sanctus':'')+(continuation?' se-continuation':''));
  if(!continuation&&p.num)el.appendChild(node('span','se-number',String(p.num)));
  if(!continuation&&p.prefix)el.appendChild(node('strong',p.type==='body'||p.type==='missal-response'?'se-speaker':'',p.prefix));
  const spoken=p.prefix&&(p.type==='body'||p.type==='missal-response')?node('span','se-spoken-text'):el;if(spoken!==el)el.appendChild(spoken);
