@@ -21,8 +21,9 @@ function openProject(data,id=null,v=0,isDirty=true){ScriptoriumAutosave.beforeOp
 function syncColumns(){const fmt=p.format;for(const opt of $('columns').options)opt.disabled=fmt==='folheto'?opt.value!=='3':fmt==='a5'?opt.value!=='1':opt.value==='3';p.columns=fmt==='folheto'?3:fmt==='a5'?1:Math.min(2,Math.max(1,Number(p.columns)||1));$('preview-fold').disabled=$('print-fold').disabled=fmt==='a4';$('columns').value=String(p.columns)}
 function editorBlockName(b){
  const title=String(b.title||'').trim();
+ if(b.slot==='liturgy:commentary:initial')return title||'Comentário Inicial';
  if(b.kind!=='dialogue')return title||'Sem título';
- if(b.slot?.startsWith('liturgy:initial-greeting:'))return 'Saudação inicial';
+ if(b.slot?.startsWith('liturgy:initial-greeting:'))return 'Saudação Inicial';
  if(b.slot==='liturgy:penitential-conclusion')return 'Conclusão do Ato Penitencial';
  const labels={
   'missal:communion:intro':'Convite ao Pai-Nosso',
@@ -572,7 +573,26 @@ gInsert.onclick=()=>{try{
  }catch(e){gStatus.textContent=e.message}};
 gPanel.addEventListener('toggle',()=>{if(gPanel.open)connectCommon()});
 
- function refresh(){greetingRefresh();communionUI();if(!core)return;const value=select.value;select.replaceChildren(new Option('Selecione a oração',''));for(const x of core.list())select.append(new Option(x.title+(x.textAvailable?' · texto disponível':' · referência'),x.id));select.value=value;add.disabled=!value||!core.get(value).textAvailable;const link=$('missal-reference'),ref=value&&core.get(value).reference;link.hidden=!ref;if(ref)link.href=ref;else link.removeAttribute('href');formulaUI();}
+const commentPanel=$('initial-comment-panel'),commentText=$('initial-comment-text'),commentInsert=$('initial-comment-insert'),commentStatus=$('initial-comment-status');
+let commentProject=null,commentCurrent=null;
+function commentRefresh(){
+ const supported=!!p&&p.kind!=='poesia'&&p.blocks.some(b=>b.kind==='section'&&String(b.title).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()==='ritos iniciais');
+ commentPanel.hidden=!supported;if(!supported){commentText.value='';commentCurrent=null;commentProject=null;return}
+ const current=p.blocks.find(b=>b.slot==='liturgy:commentary:initial');
+ if(commentProject!==p||commentCurrent!==current){commentProject=p;commentCurrent=current;commentText.value=current?.text||'';commentStatus.textContent='';}
+ commentInsert.disabled=busy||!commentText.value.trim();
+}
+commentText.oninput=()=>{commentInsert.disabled=busy||!commentText.value.trim();};
+commentPanel.addEventListener('toggle',()=>{if(commentPanel.open)commentRefresh()});
+commentInsert.onclick=()=>{try{
+ if(!p||busy)throw Error('Abra um projeto litúrgico.');
+ const result=greetingCore.insertInitialCommentary(p.blocks,commentText.value);
+ p.blocks=result.blocks;commentCurrent=p.blocks[result.selected];commentText.value=commentCurrent.text;selected=result.selected;markDirty();renderBlocks();preview(false);
+ commentStatus.textContent='Comentário inicial inserido antes do canto de entrada. Confira e salve.';
+ }catch(e){commentStatus.textContent=e.message}
+};
+
+ function refresh(){commentRefresh();greetingRefresh();communionUI();if(!core)return;const value=select.value;select.replaceChildren(new Option('Selecione a oração',''));for(const x of core.list())select.append(new Option(x.title+(x.textAvailable?' · texto disponível':' · referência'),x.id));select.value=value;add.disabled=!value||!core.get(value).textAvailable;const link=$('missal-reference'),ref=value&&core.get(value).reference;link.hidden=!ref;if(ref)link.href=ref;else link.removeAttribute('href');formulaUI();}
  function session(){const current=ScriptoriumAutosave.identity();if(owner!==current){core?.clear();stopConnection();clearSanto();communionReset();owner=current;loadedOwner=null;revision=0;authorized.checked=false;refresh()}return current}
  async function load(){const c=session();if(!c)throw Error('Entre no Scriptorium primeiro.');if(core)return core;
   if(!loading)loading=fetch('missal-catalog-v1.json',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('Catálogo indisponível.');return r.json()}).then(data=>{catalogData=data;core=window.ScriptoriumMissalCore.create(data);refresh();return core}).finally(()=>{loading=null});
@@ -580,7 +600,7 @@ gPanel.addEventListener('toggle',()=>{if(gPanel.open)connectCommon()});
  }
  const libAdmin=$('missal-library-admin'),libImportFile=$('missal-library-file'),libImportAuthorized=$('missal-library-authorized'),libImport=$('missal-library-import'),libStatus=$('missal-library-status');
  let connection=null,libraryReady=false,libraryBusy=false,libraryAdmin=false,libraryData=null;
- function stopConnection(){libraryData=null;greetingProject=null;greetingRows.clear();gText.value="";gSelect.value="";gConfirm.checked=false;connection=null;libraryReady=false;libraryBusy=false;libraryAdmin=false;libAdmin.hidden=true;libImportFile.value='';libImportAuthorized.checked=false;libImport.disabled=true}
+ function stopConnection(){commentText.value="";commentCurrent=null;commentProject=null;libraryData=null;greetingProject=null;greetingRows.clear();gText.value="";gSelect.value="";gConfirm.checked=false;connection=null;libraryReady=false;libraryBusy=false;libraryAdmin=false;libAdmin.hidden=true;libImportFile.value='';libImportAuthorized.checked=false;libImport.disabled=true}
  function updateLibraryButtons(){for(const id of ['missal-connect','communion-connect','communion-connect-bottom'])$(id).disabled=libraryBusy;libAdmin.hidden=!libraryAdmin;libImport.disabled=libraryBusy||!libraryAdmin||!libImportAuthorized.checked||!libImportFile.files.length}
  function libraryMessage(text){notice.textContent=text;libStatus.textContent=text;if(!core?.communionRite())communionStatus.textContent=text}
  function libraryAccept(r,c){
@@ -619,5 +639,5 @@ gPanel.addEventListener('toggle',()=>{if(gPanel.open)connectCommon()});
  file.addEventListener('change',async()=>{const f=file.files[0],c=session();if(!f)return;try{if(!c)throw Error('Entre no Scriptorium primeiro.');if(!authorized.checked)throw Error('Confirme a autorização de uso antes de importar.');if(f.size>window.ScriptoriumMissalCore.MAX)throw Error('Arquivo muito grande.');const raw=await f.text();const service=await load();if(c!==session())return;const count=service.importFile(raw,authorized.checked);notice.textContent=count+' oração(ões) disponível(is) nesta sessão.';refresh()}catch(e){notice.textContent=e.message}finally{file.value=''}});
  add.addEventListener('click',async()=>{try{if(!session()||!p||p.kind==='poesia'||!core)throw Error('Abra um livreto litúrgico.');if(p.blocks.length>=300)throw Error('Limite de 300 blocos.');const project=p,stamp=editNo,c=session(),id=select.value;const choice=selectedPreface(id);const b=applySelectedPreface(await applyFormula(core.block(id,p.kind)),id,choice);const song=await selectedSanto();if(project!==p||stamp!==editNo||c!==session()||id!==select.value)throw Error('O projeto ou seleção mudou. Tente novamente.');const section=sectionIndex();if(section<0)throw Error('Crie a seção Liturgia Eucarística primeiro.');let at=section+1;while(at<p.blocks.length&&p.blocks[at].kind!=='section')at++;const recovery=window.ScriptoriumMissalCore.restoreMissingSanctusContinuation(p.blocks,b);if(recovery){if(!confirm('Restaurar somente a continuação ausente da oração selecionada, usando a fórmula e a aclamação atuais? O prefácio e o Santo salvos serão preservados.'))return;p.blocks=recovery.blocks;selected=recovery.selected;markDirty();renderBlocks();preview(false);notice.textContent='Continuação restaurada depois do Santo. Confira com o celebrante e salve.';return}if(p.blocks.slice(section+1,at).some(x=>x.source?.startsWith('Missal CNBB 2023 ·'))||p.blocks.some(x=>/^missal:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+(?::(?:antes-santo|depois-santo))?$/.test(x.slot||'')||/^missal-santo:/.test(x.slot||'')))throw Error('Já há uma oração do catálogo neste trecho. Use Conferir / corrigir ordem litúrgica ou revise os blocos existentes.');const next=p.blocks.slice();if(song&&p.blocks.slice(section+1,at).some(b=>b.kind==='song'&&window.ScriptoriumMissalCore.songMatchesSanctus({slot:b.slot||b.option})))throw Error('Já existe um canto do Santo nesta seção. Remova a duplicação antes de inserir.');const blocks=song?window.ScriptoriumMissalCore.splitSanctus(b,song):[b];next.splice(at,0,...blocks);if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');p.blocks=next;selected=at;markDirty();renderBlocks();preview(false);notice.textContent='Oração inserida na Liturgia Eucarística. Confira a edição, as rubricas e o texto com o celebrante.';}catch(e){notice.textContent=e.message}});
  $('logout').addEventListener('click',()=>{core?.clear();stopConnection();clearSanto();communionReset();authorized.checked=false;refresh()},{capture:true});
- window.ScriptoriumMissalPanel=Object.freeze({projectChanged:()=>{session();panel.hidden=!p||p.kind==='poesia';communionProjectChanged();greetingRefresh();if(!panel.hidden)connectCommon()}});
+ window.ScriptoriumMissalPanel=Object.freeze({projectChanged:()=>{session();panel.hidden=!p||p.kind==='poesia';communionProjectChanged();commentRefresh();greetingRefresh();if(!panel.hidden)connectCommon()}});
 })();

@@ -204,7 +204,11 @@ function pieces(project){
  for(const b of project.blocks||[]){
   if(!b||typeof b!=='object')continue;
   if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);baptismSection=/renovação das promessas batismais/i.test(previousSection);continue}
-  const duplicate=Boolean(previousSection&&normalizedHeading(b.title)===previousSection&&!b.option);
+  const isGreeting=project.kind!=='poesia'&&b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('liturgy:initial-greeting:');
+  const headingTitle=txt(b.title)||(isGreeting?'Saudação Inicial':'');
+  const groupStart=result.length;
+  if(project.kind!=='poesia'&&b.kind==='text'&&b.slot==='liturgy:commentary:initial'){if(txt(b.text))add('body',txt(b.text).replace(/^COM[.]?\s*:\s*/iu,''),false,'COM.: ');else add('pending','[Texto a inserir e conferir]');previousSection='';continue;}
+  const duplicate=Boolean(previousSection&&normalizedHeading(headingTitle)===previousSection&&!b.option);
   previousSection='';
   if(b.kind==='song'&&project.kind!=='poesia'){
    const moment=txt(b.option)||(/^missal-santo:/.test(b.slot||'')?'Santo':'');
@@ -217,7 +221,7 @@ function pieces(project){
    add('song-credit',[moment&&normalizedHeading(b.title)!==normalizedHeading(heading)&&normalizedHeading(b.title)!==normalizedHeading(moment)?txt(b.title):'',txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
   }else{
    if(b.option)add('option',b.option,true);
-   if(b.title&&!duplicate)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(txt(b.title)):b.title,true,'',++number);
+   if(headingTitle&&!duplicate)add('heading',project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'?proclamationCross(headingTitle):headingTitle,true,'',++number);
    if(b.author||b.ref)add('ref',[txt(b.author),txt(b.ref)].filter(Boolean).join(' · '),true);
   }
   let value=txt(b.text);
@@ -267,6 +271,7 @@ function pieces(project){
   }else{
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind==='rubric'?'rubric':'body',s)
   }
+  if(isGreeting){let first=groupStart;while(first>0&&result[first-1].keep)first--;for(let g=first;g<result.length;g++)result[g].greetingGroup=first;}
  }
  return result
 }
@@ -451,6 +456,18 @@ function render(project,target,options={}){
  }
  for(let i=0;i<data.length;i++){
    const p=data[i];
+   // Prefer to keep the complete initial greeting under its title. Measure actual content; never shrink it.
+   if(p.greetingGroup===i){
+    let j=i;const group=[];while(j<data.length&&data[j].greetingGroup===p.greetingGroup){group.push(makePiece(data[j],data[j].text));j++;}
+    if(testElements(group)){group.forEach(el=>currentCol.append(el));i=j-1;continue;}
+    if(currentCol.childElementCount){
+     for(const el of group)currentCol.append(el);
+     const first=group[0],last=group.at(-1),firstStyle=getComputedStyle(first),lastStyle=getComputedStyle(last);
+     const required=last.getBoundingClientRect().bottom-first.getBoundingClientRect().top+parseFloat(firstStyle.marginTop||0)+parseFloat(lastStyle.marginBottom||0);
+     for(const el of group)el.remove();
+     if(required<=currentCol.clientHeight+1){advance();if(testElements(group)){group.forEach(el=>currentCol.append(el));i=j-1;continue;}}
+    }
+   }
    if(!p.keep){split(p);continue}
    let j=i,chain=[];
    while(j<data.length&&data[j].keep){chain.push(makePiece(data[j],data[j].text));j++}

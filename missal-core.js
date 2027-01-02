@@ -450,7 +450,7 @@ function insertInitialGreeting(blocks,selected){
  const block={kind:'dialogue',title:'',slot:prefix+entry.id,text:['PR.: Em nome do Pai † e do Filho e do Espírito Santo.','AS.: Amém!','PR.: '+line,'AS.: '+response].join('\n'),state:'pending',source:('Saudação inicial · '+entry.source).slice(0,500)};
  const keep=segment.filter(b=>!b.slot?.startsWith(prefix)&&!(b.kind==='text'&&!b.text?.trim()&&riteNorm(b.title)==='ritos iniciais'));
  const isEntrance=b=>b.kind==='song'&&/^(?:entrada|abertura|canto de entrada|canto de abertura)$/.test(riteNorm(b.option||''));
- const before=keep.reduce((last,b,i)=>isEntrance(b)?i+1:last,0);
+ const before=keep.reduce((last,b,i)=>(isEntrance(b)||b.slot===INITIAL_COMMENT_SLOT)?i+1:last,0);
  const next=[...blocks.slice(0,start+1),...keep.slice(0,before),block,...keep.slice(before),...blocks.slice(end)];
  if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
  return {blocks:next,selected:start+1+before};
@@ -499,5 +499,24 @@ function ensurePenitentialConclusion(project){
  return {project:{...project,blocks,reviewed:false},changed:true};
 }
 
- const api={GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+// Original editorial commentary, not a Missal formula. Explicit insertion only.
+const INITIAL_COMMENT_SLOT='liturgy:commentary:initial';
+function insertInitialCommentary(blocks,value){
+ if(!Array.isArray(blocks))throw Error('Projeto inválido.');
+ if(typeof value!=='string'||value.length>1800)throw Error('Use um comentário de até 1800 caracteres.');
+ const text=value.trim().replace(/^COM\s*\.?\s*:\s*/iu,'').replace(/\s+/gu,' ').trim();
+ if(!text||/[<>]/u.test(text))throw Error('Insira um comentário em texto simples.');
+ const {start,end}=initialGreetingSection(blocks);
+ const managed=blocks.map((b,i)=>b.slot===INITIAL_COMMENT_SLOT?i:-1).filter(i=>i>=0);
+ if(managed.length>1||managed.some(i=>i<=start||i>=end))throw Error('Há comentários fora da seção inicial. Confira os blocos.');
+ const rest=blocks.slice(start+1,end).filter(b=>b.slot!==INITIAL_COMMENT_SLOT);
+ if(rest.some(b=>['dialogue','text'].includes(b.kind)&&b.text?.trim()&&(/^(?:comentario inicial|comentario de entrada)$/.test(riteNorm(b.title))||/^\s*COM\s*\.?\s*:/iu.test(b.text))))throw Error('Já existe um comentário inicial manual. Edite o bloco existente.');
+ const block={kind:'text',title:'',slot:INITIAL_COMMENT_SLOT,text,state:'pending',source:'Comentário editorial (não é texto do Missal)'};
+ const kept=rest.filter(b=>!(b.kind==='text'&&!b.text?.trim()&&riteNorm(b.title)==='ritos iniciais'));
+ const next=[...blocks.slice(0,start+1),block,...kept,...blocks.slice(end)];
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+1};
+}
+
+ const api={insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
