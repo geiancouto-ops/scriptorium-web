@@ -287,12 +287,14 @@ function pieces(project){
   }else{
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind==='rubric'?'rubric':'body',s)
   }
+  if(project.kind!=='poesia'&&b.kind==='reading'&&readingRole(b)?.kind==='gospel'){for(let g=groupStart;g<result.length;g++){result[g].gospel=true;result[g].gospelStart=g===groupStart;result[g].gospelEnd=g===result.length-1;}}
   if(isGreeting||isPostCommunion||project.kind!=='poesia'&&b.kind==='dialogue'&&b.slot?.startsWith('liturgy:final-blessing:')){let first=groupStart;while(first>0&&result[first-1].keep)first--;for(let g=first;g<result.length;g++)result[g].greetingGroup=first;}
  }
  return result
 }
 function makePiece(p,text,continuation=false,offset=0){
  const el=node('div','se-piece se-'+p.type+(p.sanctus?' se-sanctus':'')+(continuation?' se-continuation':''));
+ if(p.gospel){el.classList.add('se-gospel');if(p.gospelStart&&!continuation)el.classList.add('se-gospel-start');if(p.gospelEnd)el.classList.add('se-gospel-end');}
  if(p.prefix==='COM.: ')el.classList.add('se-commentary');
  if(p.psalmTight)el.style.paddingBottom='0';
  if(p.psalm&&p.keep)el.classList.add('se-psalm-refrain');

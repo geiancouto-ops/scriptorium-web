@@ -94,3 +94,10 @@
 .se-piece.se-commentary{color:var(--accent);font-style:italic}
 
 .se-piece.se-catechesis-question{font-weight:700;color:var(--accent);text-align:center;padding-top:2mm;padding-bottom:1mm;line-height:1.2}.se-piece.se-catechesis-question+.se-body{text-align:justify}
+
+/* Evangelho: fundo contínuo e discreto, próprio da paleta; as mesmas caixas
+   são medidas na paginação e impressas nas páginas lógicas e na dobra. */
+.se-piece.se-gospel{background:#eff2f8;background:color-mix(in srgb,var(--accent) 7%,white);padding-inline:2mm;margin:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.se-piece.se-gospel.se-gospel-start,.se-column>.se-gospel:first-child{padding-top:1.8mm}
+.se-piece.se-gospel.se-gospel-end{padding-bottom:2mm}
+.se-gospel+.se-piece:not(.se-gospel){margin-top:2mm}
