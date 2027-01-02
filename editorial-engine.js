@@ -205,6 +205,7 @@ function pieces(project){
   if(!b||typeof b!=='object')continue;
   if(b.kind==='section'){add('section',b.title,true);previousSection=normalizedHeading(b.title);baptismSection=/renovação das promessas batismais/i.test(previousSection);continue}
   const isGreeting=project.kind!=='poesia'&&b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('liturgy:initial-greeting:');
+  const isPostCommunion=project.kind!=='poesia'&&['dialogue','text'].includes(b.kind)&&(b.slot==='missal:communion:post'||/^oração (?:(?:depois|após) da |pós[ -])comunhão$/iu.test(normalizedHeading(b.title)));
   const headingTitle=txt(b.title)||(isGreeting?'Saudação Inicial':'');
   const groupStart=result.length;
   if(project.kind!=='poesia'&&b.kind==='text'&&['liturgy:commentary:initial','liturgy:commentary:word'].includes(b.slot)){if(txt(b.text))add('body',txt(b.text).replace(/^COM[.]?\s*:\s*/iu,''),false,'COM.: ');else add('pending','[Texto a inserir e conferir]');previousSection='';continue;}
@@ -286,7 +287,7 @@ function pieces(project){
   }else{
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind==='rubric'?'rubric':'body',s)
   }
-  if(isGreeting||project.kind!=='poesia'&&b.kind==='dialogue'&&b.slot?.startsWith('liturgy:final-blessing:')){let first=groupStart;while(first>0&&result[first-1].keep)first--;for(let g=first;g<result.length;g++)result[g].greetingGroup=first;}
+  if(isGreeting||isPostCommunion||project.kind!=='poesia'&&b.kind==='dialogue'&&b.slot?.startsWith('liturgy:final-blessing:')){let first=groupStart;while(first>0&&result[first-1].keep)first--;for(let g=first;g<result.length;g++)result[g].greetingGroup=first;}
  }
  return result
 }
@@ -490,7 +491,7 @@ function render(project,target,options={}){
      }
     }
    }
-   // Prefer to keep the complete initial greeting under its title. Measure actual content; never shrink it.
+   // Keep short ritual dialogues (greeting, post-Communion prayer, final blessing) and catechesis pairs whole when measured space allows; never shrink.
    if(p.greetingGroup===i||p.catechesisGroup===i){
     let j=i;const group=[];while(j<data.length&&(p.catechesisGroup===i?data[j].catechesisGroup===i:data[j].greetingGroup===i)){group.push(makePiece(data[j],data[j].text));j++;}
     if(testElements(group)){group.forEach(el=>currentCol.append(el));i=j-1;continue;}
