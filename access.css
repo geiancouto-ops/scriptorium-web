@@ -108,3 +108,51 @@
  .otp-identity .otp-brand{margin:0 auto 12px}
  .otp-identity .otp-connection{margin-top:0}
 }
+
+/* Ajuste da altura disponível: manter o formulário, avisos e ações visíveis,
+   sem ocultar overflow ou impor altura fixa. Telas muito baixas podem rolar. */
+@media screen and (min-width:721px) and (max-height:800px) {
+ .otp-stage{padding:12px 24px}
+ .otp-card .otp-entry{padding:26px 36px}
+ .otp-entry h1{font-size:28px;margin:6px 0 8px}
+ .otp-card .otp-entry .otp-intro{margin-bottom:14px;line-height:1.45}
+ .otp-card label{margin-bottom:9px}
+ .otp-card input{padding:8px 12px;min-height:40px;margin-top:4px}
+ .otp-card #otp-code{font-size:21px}
+ .otp-card .primary{min-height:44px;padding:9px 12px}
+ .otp-actions{margin-top:8px}
+ .otp-card .otp-status{margin:10px 0 0;min-height:20px}
+ .otp-note{margin:12px 0 0;padding-top:10px}
+}
+@media screen and (min-width:721px) and (max-height:620px) {
+ .otp-stage{padding:10px 18px}
+ .otp-card .otp-entry{padding:18px 30px}
+ .otp-entry h1{font-size:25px;margin:5px 0 6px}
+ .otp-card .otp-entry .otp-intro{margin-bottom:10px}
+ .otp-card label{margin-bottom:7px}
+ .otp-card .otp-status{margin-top:8px}
+ .otp-note{margin-top:9px;padding-top:8px}
+}
+@media screen and (max-width:720px) and (max-height:860px) {
+ .otp-stage{padding:12px}
+ .otp-stage .otp-identity{padding:20px 20px 13px}
+ .otp-identity .otp-brand{width:min(100%,235px);margin:0 auto 6px}
+ .otp-card .otp-entry{padding:18px 20px 22px}
+ .otp-entry h1{margin:6px 0 8px}
+ .otp-card .otp-entry .otp-intro{margin-bottom:12px;line-height:1.45}
+ .otp-card label{margin-bottom:9px}
+ .otp-card input{padding:8px 12px;min-height:42px;margin-top:4px}
+ .otp-card #otp-code{font-size:21px}
+ .otp-card .primary{min-height:44px;padding:9px 12px}
+ .otp-actions{margin-top:8px}
+ .otp-card .otp-status{margin:10px 0 0;min-height:20px}
+ .otp-note{margin:12px 0 0;padding-top:10px}
+}
+/* Arabescos nos cantos não devem competir com a nota de segurança. */
+@media screen and (max-height:800px) and (min-width:721px),
+       screen and (max-width:720px) and (max-height:860px) {
+ .otp-card .otp-corner-bl,.otp-card .otp-corner-br{width:30px;height:30px;bottom:5px}
+}
+@media screen and (max-width:720px) and (max-height:860px) {
+ .otp-card .otp-entry{padding-bottom:39px}
+}
