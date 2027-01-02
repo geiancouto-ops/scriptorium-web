@@ -90,3 +90,31 @@
  #studio-mobile-switch[data-show-save=true]{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
  #studio-mobile-save{min-width:0}
 }
+
+/* Shared icon/text system; no print styles or interaction changes. */
+@media screen {
+ button.sc-action:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;line-height:1.28;white-space:normal;text-align:center;overflow-wrap:anywhere;vertical-align:middle}
+ .sc-action-icon{flex:0 0 auto;width:18px;height:18px;display:block;pointer-events:none}
+ .sc-action-glyph,.sc-action-plus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ button.sc-action[data-sc-icon="up"],button.sc-action[data-sc-icon="down"],button.sc-action[data-sc-icon="close"]:has(.sc-action-glyph){min-width:44px;padding:8px}
+ .block-tools{display:grid;grid-template-columns:minmax(78px,auto) repeat(3,44px);gap:5px;align-items:stretch;flex:0 0 auto}
+ .block-tools button.sc-action{height:44px;padding:6px;min-width:0;font-size:12px}
+ button.sc-action[data-sc-icon="trash"]{color:#85323a}
+ .block-head>.tag{min-width:0;overflow-wrap:anywhere}
+ .communion-song-controls{display:grid;grid-template-columns:44px 44px minmax(0,1fr);gap:6px;align-items:stretch}
+ .communion-song-controls button.sc-action{width:100%;min-height:44px}
+ .project-card-actions,.draft-actions,.admin-actions,.sc-backup-actions,.songs-admin-tools{gap:6px;align-items:stretch}
+ .project-card-actions button.sc-action,.draft-actions button.sc-action,.admin-actions button.sc-action{white-space:normal;min-height:44px;flex:1 1 auto}
+ #editor details.section>button.sc-action{margin:3px 4px 3px 0}
+ #editor details.section>button.sc-action[id$="-insert"],#editorial-ai-generate,#editorial-ai-use{border-color:#b59463;color:var(--ink)}
+}
+@media screen and (max-width:700px){
+ #editor .block-head{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
+ #editor .block-tools{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(44px,1fr));gap:6px;width:100%;margin:0}
+ #editor .block-tools button.sc-action{width:100%;min-width:0}
+ #editor details.section>button.sc-action:not([hidden]){display:flex;width:100%;margin:4px 0;min-height:44px}
+ #editor .communion-song-controls{grid-template-columns:44px 44px minmax(0,1fr)}
+ .project-card-actions,.draft-actions,.admin-actions,.sc-backup-actions,.songs-admin-tools{display:flex;flex-wrap:wrap}
+ .project-card-actions button.sc-action,.draft-actions button.sc-action,.admin-actions button.sc-action,.sc-backup-actions button.sc-action,.songs-admin-tools button.sc-action{flex:1 1 120px}
+ .songs-tools{min-width:0;flex-wrap:wrap}.songs-tools>label{min-width:0}
+}
