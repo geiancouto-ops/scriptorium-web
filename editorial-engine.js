@@ -207,7 +207,7 @@ function pieces(project){
   const isGreeting=project.kind!=='poesia'&&b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('liturgy:initial-greeting:');
   const headingTitle=txt(b.title)||(isGreeting?'Saudação Inicial':'');
   const groupStart=result.length;
-  if(project.kind!=='poesia'&&b.kind==='text'&&b.slot==='liturgy:commentary:initial'){if(txt(b.text))add('body',txt(b.text).replace(/^COM[.]?\s*:\s*/iu,''),false,'COM.: ');else add('pending','[Texto a inserir e conferir]');previousSection='';continue;}
+  if(project.kind!=='poesia'&&b.kind==='text'&&['liturgy:commentary:initial','liturgy:commentary:word'].includes(b.slot)){if(txt(b.text))add('body',txt(b.text).replace(/^COM[.]?\s*:\s*/iu,''),false,'COM.: ');else add('pending','[Texto a inserir e conferir]');previousSection='';continue;}
   const duplicate=Boolean(previousSection&&normalizedHeading(headingTitle)===previousSection&&!b.option);
   previousSection='';
   if(b.kind==='song'&&project.kind!=='poesia'){
@@ -242,6 +242,8 @@ function pieces(project){
     }
     if(response)add('missal-response',spoken,false,'AS.: ');else addPresidential(spoken,speechStart);nextAssembly=false;
    }
+  }else if(b.kind==='dialogue'&&b.slot==='liturgy:intercessions'){
+   for(const line of value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)){if(/^PR[.]?:\s*/iu.test(line))add('body',line.replace(/^PR[.]?:\s*/iu,''),false,'PR.: ');else if(/^AS[.]?:\s*/iu.test(line))add('missal-response',line.replace(/^AS[.]?:\s*/iu,''),false,'AS.: ');else{const end=line.match(/n[óo]s vos pedimos[.!]?$/iu);add('body',line,false,'',0,[],end?[{start:end.index,end:line.length}]:[]);}}
   }else if(b.kind==='dialogue'||(project.kind!=='poesia'&&b.kind==='text'&&/^\s*(?:PR\.?\s*:|AS\.?\s*:|Padre:|Presidente:|Assembleia:|Todos:|Catequizandos:)/imu.test(value))){
    const speechStart=result.length;for(let s of value.split(/\r?\n/)){let match=s.match(/^\s*([A-ZÁÉÍÓÚÃÕÂÊÔÇ.\- 0-9]{1,24}):\s*(.*)$/iu);
     if(!match){add('dialogue',s);continue}

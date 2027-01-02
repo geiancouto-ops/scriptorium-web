@@ -518,5 +518,35 @@ function insertInitialCommentary(blocks,value){
  return {blocks:next,selected:start+1};
 }
 
- const api={insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+function insertWordCommentary(blocks,value){
+ if(!Array.isArray(blocks)||typeof value!=='string'||value.length>1800)throw Error('Comentário inválido.');
+ const text=value.trim().replace(/^COM\s*\.?\s*:\s*/iu,'').replace(/\s+/gu,' ').trim();if(!text||/[<>]/u.test(text))throw Error('Use texto simples.');
+ const slot='liturgy:commentary:word',starts=blocks.map((b,i)=>b.kind==='section'&&riteNorm(b.title)==='liturgia da palavra'?i:-1).filter(i=>i>=0);if(starts.length!==1)throw Error('Crie uma única seção Liturgia da Palavra.');
+ const start=starts[0];let end=start+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;
+ const managed=blocks.map((b,i)=>b.slot===slot?i:-1).filter(i=>i>=0);
+ if(managed.length>1||managed.some(i=>i<=start||i>=end))throw Error('Há monições fora da Liturgia da Palavra. Confira os blocos.');
+ const segment=blocks.slice(start+1,end).filter(b=>b.slot!==slot);
+ if(segment.some(b=>['text','dialogue'].includes(b.kind)&&b.text?.trim()&&(/monicao|comentario/.test(riteNorm(b.title))||/^\s*COM\s*\.?\s*:/iu.test(b.text))))throw Error('Já existe monição manual. Edite o texto existente.');
+ const next=[...blocks.slice(0,start+1),{kind:'text',title:'',slot,text,source:'Monição editorial · revisar (não é texto do Missal)',state:'pending'},...segment,...blocks.slice(end)];
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+1};
+}
+function insertIntercessions(blocks,value){
+ if(!Array.isArray(blocks)||typeof value!=='string'||value.length>1800||/[<>]/u.test(value))throw Error('Use preces em texto simples.');
+ const lines=value.trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ if(lines.length<8||lines.length>10||!/^PR\.: \S/iu.test(lines[0])||!/^AS\.: \S/iu.test(lines[1])||!/^PR\.: \S/iu.test(lines.at(-2))||!/^AS\.: Am[ée]m[.!]?$/iu.test(lines.at(-1))||lines.slice(2,-2).some((v,i)=>!v.startsWith(String(i+1)+'. ')||!/, nós vos pedimos\.$/iu.test(v)))throw Error('Mantenha o convite PR., a resposta AS., as preces numeradas e a conclusão com Amém.');
+ const slot='liturgy:intercessions',re=/^(?:preces dos fieis|oracao dos fieis|oracao universal|preces e liturgia eucaristica)$/;
+ const starts=blocks.map((b,i)=>b.kind==='section'&&re.test(riteNorm(b.title))?i:-1).filter(i=>i>=0);
+ if(starts.length!==1)throw Error('Crie uma seção exclusiva para as Preces dos Fiéis antes da Liturgia Eucarística.');
+ const start=starts[0];let end=start+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;
+ const managed=blocks.map((b,i)=>b.slot===slot?i:-1).filter(i=>i>=0);if(managed.length>1||managed.some(i=>i<=start||i>=end))throw Error('Há preces fora da seção correta.');
+ const segment=blocks.slice(start+1,end).filter(b=>b.slot!==slot);
+ if(segment.some(b=>['text','dialogue'].includes(b.kind)&&b.text?.trim()))throw Error('A seção já tem um texto manual. Não foi substituído.');
+ const rest=segment.filter(b=>!(b.kind==='text'&&!b.text?.trim()&&re.test(riteNorm(b.title))));
+ const next=[...blocks.slice(0,start+1),{kind:'dialogue',title:'',slot,text:lines.join('\n'),state:'pending',source:'Oração dos fiéis · proposta de redação pastoral (revisar com celebrante)'},...rest,...blocks.slice(end)];
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+1};
+}
+
+ const api={insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
