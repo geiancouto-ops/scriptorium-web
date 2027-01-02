@@ -92,3 +92,5 @@
 .se-liturgical-cross{color:#b32025;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 
 .se-piece.se-commentary{color:var(--accent);font-style:italic}
+
+.se-piece.se-catechesis-question{font-weight:700;color:var(--accent);text-align:center;padding-top:2mm;padding-bottom:1mm;line-height:1.2}.se-piece.se-catechesis-question+.se-body{text-align:justify}

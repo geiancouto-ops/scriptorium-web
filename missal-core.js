@@ -656,5 +656,26 @@ function mergeFinalLibrary(current,patch){
  return out;
 }
 
- const api={FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+function insertCatechesis(blocks,value,kind){
+ if(!Array.isArray(blocks)||kind==='poesia'||typeof value!=='string'||value.length>4000||/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value))throw Error('Use texto simples para a catequese.');
+ const pairs=value.trim().split(/\r?\n\s*\r?\n/).map(s=>s.split(/\r?\n/).map(x=>x.trim()).filter(Boolean));
+ if(!pairs.length||pairs.length>8||pairs.some(x=>x.length!==2||!x[0].endsWith('?')||x[0].length>120||!x[1]||x[1].length>340))throw Error('Mantenha uma pergunta por linha, a resposta logo abaixo e uma linha em branco entre os pares (até 8).');
+ const title=kind==='primeira'?'Catequese eucarística':'Catequese',slot='liturgy:catechesis',isHeading=b=>b.kind==='section'&&/^catequese(?: eucaristica)?$/.test(riteNorm(b.title));
+ const starts=blocks.map((b,i)=>isHeading(b)?i:-1).filter(i=>i>=0),managed=blocks.filter(b=>b.slot===slot);
+ if(starts.length>1||managed.length>1||(!starts.length&&managed.length))throw Error('Confira as seções de catequese duplicadas.');
+ let start=starts[0],next;
+ if(start===undefined){start=blocks.length;next=[...blocks,{kind:'section',title,text:'',state:'ready'}];}
+ else {
+  const rest=blocks.slice(start+1);
+  if(rest.some(b=>b.kind==='section'||!['text'].includes(b.kind))||blocks.slice(0,start).some(b=>b.slot===slot))throw Error('A seção de catequese deve permanecer no final do livreto.');
+  if(rest.some(b=>b.slot!==slot&&b.text?.trim()))throw Error('Já existe catequese manual. Edite o texto existente; ele não foi substituído.');
+  if(rest.some(b=>b.slot!==slot&&b.title?.trim()&&!/^catequese(?: eucaristica)?$/.test(riteNorm(b.title))))throw Error('A seção contém outros blocos manuais. Confira antes de substituir.');
+  next=blocks.slice(0,start+1);
+ }
+ next.push({kind:'text',title:'',slot,text:pairs.map(x=>x.join('\n')).join('\n\n'),source:'Catequese · proposta editorial original (revisar com catequista; não é transcrição do Catecismo)',state:'pending'});
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+1};
+}
+
+ const api={insertCatechesis,FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

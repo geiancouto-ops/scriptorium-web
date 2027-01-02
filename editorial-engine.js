@@ -226,7 +226,9 @@ function pieces(project){
   }
   let value=txt(b.text);
   if(!value){add('pending','[Texto a inserir e conferir]');continue}
-  if(b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('missal:')){
+  if(b.kind==='text'&&b.slot==='liturgy:catechesis'&&project.kind!=='poesia'){
+   for(const paragraph of value.split(/\r?\n\s*\r?\n/)){const lines=paragraph.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(lines.length>=2&&lines[0].endsWith('?')){let start=result.length;while(start>0&&result[start-1].keep)start--;add('catechesis-question',lines[0],true);add('body',lines.slice(1).join(' '));for(let i=start;i<result.length;i++)result[i].catechesisGroup=start;}else add('body',paragraph);}
+  }else if(b.kind==='dialogue'&&typeof b.slot==='string'&&b.slot.startsWith('missal:')){
    let nextAssembly=false;const speechStart=result.length;
    // Suppress technical celebrant-only rubrics in the booklet, not in the saved source.
    const celebrantOnly=s=>/^(?:Embora tenha prefácio próprio|O prefácio não pode ser substituído|O relato da instituição da Eucaristia|Segue-se, conforme as rubricas|O sacerdote, (?:de|com os) braços abertos|De braços abertos|Estendendo as mãos|Une as mãos|Bate no peito|Ergue a patena|Ergue-se e faz|Toma o (?:cálice|pão)|Mostra (?:ao povo|o cálice|a hóstia)|Memento dos (?:vivos|mortos)|Inclina-se levemente|Eleva os olhos|E, mantendo-o|Aqui se mencionam os nomes|E prossegue:|Em seguida,? (?:diz|prossegue|continua):|Então,? (?:diz|prossegue|continua):|[“"']?Infra actionem)/iu.test(s);
@@ -451,7 +453,7 @@ function render(project,target,options={}){
    // Prefer the next column for a whole short paragraph or stanza.
    if(currentCol.childElementCount){
     currentCol.append(whole);let height=whole.getBoundingClientRect().height;whole.remove();
-    if(height<=((p.type==='song'||p.psalm)?currentCol.clientHeight:currentCol.clientHeight*.38)&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit,.se-psalm-refrain')){advance();continue}
+    if(height<=((p.type==='song'||p.psalm)?currentCol.clientHeight:currentCol.clientHeight*.38)&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit,.se-psalm-refrain,.se-catechesis-question')){advance();continue}
    }
    const chars=Array.from(rest);let low=1,high=chars.length,best=0;
    while(low<=high){let mid=(low+high)>>1, trial=makePiece(p,chars.slice(0,mid).join(''),continuation,offset);
@@ -489,8 +491,8 @@ function render(project,target,options={}){
     }
    }
    // Prefer to keep the complete initial greeting under its title. Measure actual content; never shrink it.
-   if(p.greetingGroup===i){
-    let j=i;const group=[];while(j<data.length&&data[j].greetingGroup===p.greetingGroup){group.push(makePiece(data[j],data[j].text));j++;}
+   if(p.greetingGroup===i||p.catechesisGroup===i){
+    let j=i;const group=[];while(j<data.length&&(p.catechesisGroup===i?data[j].catechesisGroup===i:data[j].greetingGroup===i)){group.push(makePiece(data[j],data[j].text));j++;}
     if(testElements(group)){group.forEach(el=>currentCol.append(el));i=j-1;continue;}
     if(currentCol.childElementCount){
      for(const el of group)currentCol.append(el);

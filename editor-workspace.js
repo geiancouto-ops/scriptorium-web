@@ -24,6 +24,7 @@ function editorBlockName(b){
  const title=String(b.title||'').trim();
  if(b.slot==='liturgy:commentary:initial')return title||'Comentário Inicial';
  if(b.slot==='liturgy:commentary:word')return title||'Monição da Liturgia da Palavra';
+ if(b.slot==='liturgy:catechesis')return title||'Catequese';
  if(b.slot==='liturgy:intercessions')return title||'Preces dos Fiéis';
  if(b.kind!=='dialogue')return title||'Sem título';
  if(b.slot?.startsWith('liturgy:initial-greeting:'))return 'Saudação Inicial';if(b.slot?.startsWith('liturgy:final-blessing:'))return 'Bênção final';if(b.slot?.startsWith('liturgy:final-dismissal:'))return 'Despedida';
@@ -614,25 +615,27 @@ commentInsert.onclick=()=>{try{
 
 // The assistant never auto-inserts or transmits the user's project or editing text.
 const aiPanel=$('editorial-ai-panel'),aiType=$('editorial-ai-type'),aiConsent=$('editorial-ai-consent'),aiDraft=$('editorial-ai-draft'),aiGenerate=$('editorial-ai-generate'),aiUse=$('editorial-ai-use'),aiCopy=$('editorial-ai-copy'),aiStatus=$('editorial-ai-status'),aiCheck=$('editorial-ai-review');
+const aiCount=$('editorial-ai-count'),aiCountWrap=$('editorial-ai-count-wrap');
 let aiProject=null,aiStamp='',aiReady=false,aiBusy=false,aiToken=0,aiResult=null;
 function aiContext(){
  if(!p||p.kind==='poesia'||!p.date||p.liturgyDate!==p.date||!p.celebration?.id)return null;
  const read=p.blocks.filter(b=>b.kind==='reading'&&b.fromDaily&&b.sourceDate===p.date&&b.ref);
  const refs=[...new Set(read.map(b=>b.ref))];
  if(!refs.length||refs.length>12)return null;
- return {date:p.date,celebrationId:p.celebration.id,kind:p.kind,refs,type:aiType.value,consent:true};
+ return {date:p.date,celebrationId:p.celebration.id,kind:p.kind,refs,type:aiType.value,consent:true,...(aiType.value==='catechesis'?{count:Number(aiCount.value)}:{})};
 }
 function aiReset(){
  aiToken++;aiProject=null;aiStamp='';aiReady=false;aiBusy=false;aiResult=null;aiConsent.checked=false;aiCheck.checked=false;aiDraft.value='';aiStatus.textContent='';
 }
 function aiRefresh(){
+ aiCountWrap.hidden=aiType.value!=='catechesis';aiDraft.maxLength=aiType.value==='catechesis'?4000:1800;
  const visible=!!p&&p.kind!=='poesia'&&p.blocks.some(b=>b.kind==='section'&&String(b.title).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()==='ritos iniciais');aiPanel.hidden=!visible;
  if(!visible){aiReset();return;}
  const stamp=JSON.stringify(aiContext());if(aiProject!==p||aiStamp!==stamp){if(aiProject!==p)aiConsent.checked=false;aiToken++;aiProject=p;aiStamp=stamp;aiBusy=false;aiResult=null;aiCheck.checked=false;aiDraft.value='';aiStatus.textContent='';}
  aiGenerate.disabled=busy||aiBusy||!aiReady||!aiContext()||!aiConsent.checked;
  aiCopy.disabled=aiBusy||!aiDraft.value.trim()||!aiCheck.checked;
- aiUse.disabled=aiCopy.disabled||!aiResult||!['initial','word','intentions'].includes(aiType.value);
- aiUse.hidden=!['initial','word','intentions'].includes(aiType.value);
+ aiUse.disabled=aiCopy.disabled||!aiResult||!['initial','word','intentions','catechesis'].includes(aiType.value);
+ aiUse.hidden=!['initial','word','intentions','catechesis'].includes(aiType.value);
  if(!aiBusy&&!aiContext())aiStatus.textContent='Na aba Liturgia, confirme a celebração e importe as referências da data.';
 }
 async function aiConnect(){
@@ -642,12 +645,12 @@ async function aiConnect(){
  finally{if(snapshot===p)aiRefresh();}
 }
 aiPanel.addEventListener('toggle',()=>{if(aiPanel.open){aiRefresh();aiConnect()}});
-aiType.onchange=()=>{aiRefresh();if(aiPanel.open&&!aiReady)aiConnect()};aiConsent.onchange=aiRefresh;aiCheck.onchange=aiRefresh;aiDraft.oninput=()=>{aiCheck.checked=false;aiRefresh()};
+aiType.onchange=()=>{aiRefresh();if(aiPanel.open&&!aiReady)aiConnect()};aiCount.onchange=()=>{aiRefresh();if(aiPanel.open&&!aiReady)aiConnect()};aiConsent.onchange=aiRefresh;aiCheck.onchange=aiRefresh;aiDraft.oninput=()=>{aiCheck.checked=false;aiRefresh()};
 aiGenerate.onclick=async()=>{
  aiRefresh();const context=aiContext(),snapshot=p;if(!context||aiGenerate.disabled)return;
  if(aiDraft.value.trim()&&!confirm('Gerar outro rascunho? O texto atual deste campo será substituído, mas o livreto não será alterado.'))return;
  const token=++aiToken,stamp=JSON.stringify(context);aiBusy=true;aiCheck.checked=false;aiRefresh();aiStatus.textContent='Preparando o texto com Gemini…';
- try{const v=await rpc('aiDraft',context);if(p!==snapshot||token!==aiToken||JSON.stringify(aiContext())!==stamp)return;if(!v||typeof v.draft!=='string'||!v.draft.trim()||v.draft.length>1800)throw Error('A resposta foi inválida.');aiDraft.value=v.draft;aiResult={context:stamp,type:context.type};aiStatus.textContent='Leia e revise o rascunho antes de usar. Gerações restantes hoje: '+v.remaining+'.';}
+ try{const v=await rpc('aiDraft',context);if(p!==snapshot||token!==aiToken||JSON.stringify(aiContext())!==stamp)return;if(!v||typeof v.draft!=='string'||!v.draft.trim()||v.draft.length>(context.type==='catechesis'?4000:1800))throw Error('A resposta foi inválida.');aiDraft.value=v.draft;aiResult={context:stamp,type:context.type};aiStatus.textContent='Leia e revise o rascunho antes de usar. Gerações restantes hoje: '+v.remaining+'.';}
  catch(e){if(token===aiToken&&p===snapshot)aiStatus.textContent=e.message||'Não foi possível gerar o texto.';}
  finally{if(token===aiToken&&p===snapshot){aiBusy=false;aiRefresh();}}
 };
@@ -660,6 +663,9 @@ aiUse.onclick=()=>{
   commentPanel.open=true;commentRefresh();commentText.value=aiDraft.value;commentText.dispatchEvent(new Event('input'));aiStatus.textContent='Rascunho enviado ao comentário inicial. Clique em Inserir / atualizar para aplicar.';
  }else if(aiType.value==='word'){
   const result=greetingCore.insertWordCommentary(p.blocks,aiDraft.value);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Monição inserida antes das leituras, como pendente de revisão.';
+ }else if(aiType.value==='catechesis'){
+  if(p.blocks.some(b=>b.slot==='liturgy:catechesis'&&b.text)&&!confirm('Substituir a catequese gerada anteriormente pelo texto revisado?'))return;
+  const result=greetingCore.insertCatechesis(p.blocks,aiDraft.value,p.kind);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Catequese inserida ao final. Confira a prévia; se sobrar espaço ou passar da última página, edite a quantidade de pares e revise novamente antes de salvar.';
  }else if(aiType.value==='intentions'){
   if(p.blocks.some(b=>b.slot==='liturgy:intercessions'&&b.text)&&!confirm('Substituir as preces geradas anteriormente pelo rascunho atual?'))return;
   const result=greetingCore.insertIntercessions(p.blocks,aiDraft.value);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Preces inseridas no livreto. Confira com o celebrante antes de finalizar.';
