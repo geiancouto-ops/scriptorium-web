@@ -8,22 +8,32 @@
  window.addEventListener('scriptorium:connection',e=>{if(['connecting','ready','error'].includes(e.detail)){connectionPhase=e.detail;presentation()}});
  const msg=(s,error=false)=>{el('otp-status').textContent=s;el('otp-status').classList.toggle('otp-error',error)};
  const raw=(action,args)=>window.ScriptoriumRPC('scriptoriumRpc',action,args);
- // The overlay reveals the actual existing SVG paths, with an excerpt of its own source.
+ // A única marca animada encaixa na marca final; nenhuma mudança na sessão.
  let splashShown=false,splashTimer=null,splashEnd=null;
  function showSplash(){
   if(splashShown)return;splashShown=true;
   const node=el('otp-splash'),card=document.querySelector('.otp-card');
   if(!node||!card||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-  const graphic=node.querySelector('.otp-splash-logo svg'),code=el('otp-svg-code'),label=el('otp-splash-message'),skip=el('otp-splash-skip');
-  if(!graphic||!code||!label||!skip)return;
+  const graphic=node.querySelector('.otp-splash-logo svg'),target=card.querySelector('.otp-brand svg'),code=el('otp-svg-code'),label=el('otp-splash-message'),skip=el('otp-splash-skip');
+  if(!graphic||!target||!code||!label||!skip)return;
   graphic.querySelectorAll('path').forEach((p,i)=>p.style.setProperty('--intro-order',String(i)));
-  const lines=code.dataset.source||'';
-  let finished=false,offset=0;
-  function close(focus=false){if(finished)return;finished=true;clearInterval(splashTimer);clearTimeout(splashEnd);card.inert=false;node.classList.add('exiting');node.setAttribute('aria-hidden','true');skip.disabled=true;setTimeout(()=>{node.hidden=true;if(focus&&!el('otp-email').disabled)el('otp-email').focus()},230);}
-  node.hidden=false;node.removeAttribute('aria-hidden');card.inert=true;code.textContent='';skip.onclick=()=>close(true);
+  const lines=code.dataset.source||'';let finished=false,docking=false,offset=0;
+  function finish(focus=false){if(finished)return;finished=true;clearInterval(splashTimer);clearTimeout(splashEnd);window.removeEventListener('resize',onResize);card.classList.remove('otp-brand-docking');card.inert=false;node.hidden=true;node.setAttribute('aria-hidden','true');skip.disabled=true;if(focus&&!el('otp-email').disabled)el('otp-email').focus()}
+  function onResize(){if(docking)finish(false)}
+  function dock(){
+   if(finished||docking)return;docking=true;clearInterval(splashTimer);code.textContent=lines;code.parentElement.scrollTop=code.parentElement.scrollHeight;
+   const from=graphic.getBoundingClientRect(),to=target.getBoundingClientRect();
+   if(!from.width||!to.width||!from.height||!to.height)return finish();
+   const dx=to.left-from.left,dy=to.top-from.top,scale=to.width/from.width;
+   graphic.style.transformOrigin='0 0';graphic.style.setProperty('--dock-transform','translate('+dx+'px, '+dy+'px) scale('+scale+')');node.dataset.dock='moving';
+   window.addEventListener('resize',onResize,{passive:true});
+   requestAnimationFrame(()=>{if(finished)return;node.classList.add('docking');label.textContent='Abrindo o login…';});
+   splashEnd=setTimeout(()=>finish(false),1280);
+  }
+  node.hidden=false;node.removeAttribute('aria-hidden');card.inert=true;card.classList.add('otp-brand-docking');code.textContent='';skip.onclick=()=>finish(true);
   const total=lines.length,started=performance.now();
-  const update=()=>{if(finished)return;const elapsed=performance.now()-started;offset=Math.min(total,Math.floor(total*elapsed/1880));code.textContent=lines.slice(0,offset);code.parentElement.scrollTop=code.parentElement.scrollHeight;if(offset===total){clearInterval(splashTimer);label.textContent='Marca revelada.'}};
-  splashTimer=setInterval(update,36);update();splashEnd=setTimeout(()=>close(false),2350);
+  const update=()=>{if(finished)return;const elapsed=performance.now()-started;offset=Math.min(total,Math.floor(total*elapsed/2800));code.textContent=lines.slice(0,offset);code.parentElement.scrollTop=code.parentElement.scrollHeight;if(offset===total){clearInterval(splashTimer);label.textContent='Marca revelada.'}};
+  splashTimer=setInterval(update,36);update();splashEnd=setTimeout(dock,3120);
  }
 
  function viewLogin(){window.ScriptoriumAdmin?.lock();window.ScriptoriumSongs?.lock();

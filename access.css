@@ -81,3 +81,30 @@
  .otp-splash-foot{font-size:11px;gap:8px}
 }
 @media(prefers-reduced-motion:reduce){.otp-splash{display:none!important}}
+
+/* Login mais limpo e transição real da mesma marca para o destino responsivo. */
+.otp-identity .otp-brand{margin:0 auto 18px}
+.otp-identity .otp-connection{margin-top:4px}
+.otp-stage .otp-identity{min-height:315px}
+.otp-splash{background:none;isolation:isolate}
+.otp-splash::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 26%,#793f47 0%,#632d35 57%,#49222b 100%);opacity:1;transition:opacity 1.2s cubic-bezier(.22,.61,.36,1)}
+.otp-splash-logo{position:relative;z-index:2;overflow:visible}
+.otp-splash-logo svg{transition:transform 1.2s cubic-bezier(.22,.61,.36,1),filter 1.2s}
+.otp-splash-logo path{animation-duration:.48s;animation-delay:calc(.18s + var(--intro-order,0)*.128s)}
+.otp-splash-caption{animation-delay:2.18s;transition:opacity .45s}
+.otp-splash-codebox,.otp-splash-foot{transition:opacity .48s ease,transform .48s ease}
+.otp-splash-logo [fill="#632D35"],.otp-splash-logo [stroke="#632D35"],.otp-splash-logo [fill="#A67D42"],.otp-splash-logo [stroke="#A67D42"]{transition:fill 1.15s ease,stroke 1.15s ease}
+.otp-card.otp-brand-docking .otp-brand svg{visibility:hidden}
+.otp-splash.docking::before{opacity:0}
+.otp-splash.docking .otp-splash-codebox,.otp-splash.docking .otp-splash-foot{opacity:0;transform:translateY(16px);pointer-events:none}
+.otp-splash.docking .otp-splash-caption{opacity:0;animation:none}
+.otp-splash.docking .otp-splash-logo svg{transform:var(--dock-transform);filter:none}
+.otp-splash.docking .otp-splash-logo [fill="#632D35"]{fill:#632D35}
+.otp-splash.docking .otp-splash-logo [stroke="#632D35"]{stroke:#632D35}
+.otp-splash.docking .otp-splash-logo [fill="#A67D42"]{fill:#A67D42}
+.otp-splash.docking .otp-splash-logo [stroke="#A67D42"]{stroke:#A67D42}
+@media(max-width:720px){
+ .otp-stage .otp-identity{min-height:0;padding:31px 20px 23px}
+ .otp-identity .otp-brand{margin:0 auto 12px}
+ .otp-identity .otp-connection{margin-top:0}
+}
