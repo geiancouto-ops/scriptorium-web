@@ -12,12 +12,13 @@ function markDirty(review=true){editNo++;dirty=true;requestId=null;if(review){p.
 function element(tag,text,css){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(css)e.className=css;return e}
 function propLabel(name,value,change,area=false){const l=element('label',name),i=element(area?'textarea':'input');i.value=value??'';if(area)i.rows=6;i.addEventListener('input',()=>change(i.value));l.append(i);return l}
 function button(label,action,title){const b=element('button',label);b.type='button';if(title){b.title=title;b.setAttribute('aria-label',title)}b.addEventListener('click',action);return b}
-function setBusy(on){busy=on;$('editor').inert=on;$('save').disabled=on||!p;$('new').disabled=on;$('open-json').disabled=on;$('download').disabled=on||!p;for(const b of $('project-list').querySelectorAll('button'))b.disabled=on}
+function syncConflictSave(){const b=$('save'),copy=!!window.ScriptoriumAutosave?.hasConflict();b.textContent=copy?'Salvar cópia':'Salvar';b.dataset.saveCopy=String(copy);}
+function setBusy(on){busy=on;syncConflictSave();$('editor').inert=on;$('save').disabled=on||!p;$('new').disabled=on;$('open-json').disabled=on;$('download').disabled=on||!p;for(const b of $('project-list').querySelectorAll('button'))b.disabled=on}
 function allowLeave(){return ScriptoriumAutosave.allowLeave()}
 function template(kind){const t=MODELS[kind];return {schema:1,kind,title:t[0],parish:'',date:'',time:'',celebrant:'',readingMode:t[1],theme:'azul',fontSize:11,format:'a5',columns:1,editorialStyle:'classico',readingsApproved:false,reviewed:false,blocks:t[2].flatMap(title=>[{kind:'section',title,text:'',state:'ready'},...(title==='Liturgia da Palavra'?['Primeira leitura','Salmo responsorial','Aclamação ao Evangelho','Evangelho'].map(s=>({kind:'reading',title:s,text:'',state:'pending'})):[{kind:title.includes('Poemas')?'poem':'text',title,text:'',state:'pending'}])])}}
 function normalize(o){if(!o||o.schema!==1||!Object.hasOwn(MODELS,o.kind)||!Array.isArray(o.blocks)||o.blocks.length>300||o.blocks.some(b=>!b||!Object.hasOwn(LABELS,b.kind)||typeof b.title!=='string'||typeof b.text!=='string'))throw new Error('Arquivo de projeto inválido.');o=clone(o);o.format=['a5','a4','folheto'].includes(o.format)?o.format:'a5';o.columns=o.format==='folheto'?3:o.format==='a5'?1:Math.min(2,Math.max(1,Number(o.columns)||1));o.editorialStyle=['classico','mariano','folheto'].includes(o.editorialStyle)?o.editorialStyle:'classico';return o}
 function renderList(){window.ScriptoriumProjects.render();}
-function openProject(data,id=null,v=0,isDirty=true){ScriptoriumAutosave.beforeOpen();if($('projects-dialog').open)$('projects-dialog').close();p=normalize(data);const promises=window.ScriptoriumMissalCore.ensureBaptismPromises(p);p=promises.project;const penitential=window.ScriptoriumMissalCore.ensurePenitentialConclusion(p);p=penitential.project;isDirty=isDirty||promises.changed||penitential.changed;projectId=id;version=v;selected=-1;dirty=isDirty;editNo++;requestId=null;pendingSave=null;for(const k of FIELDS){const el=$(k);if(el.type==='checkbox')el.checked=!!p[k];else el.value=String(p[k]??'')}$('kind').value=p.kind;$('kind').disabled=false;syncColumns();resetDay();renderFontLabels();renderBlocks();renderList();$('editor').hidden=false;$('preview-pane').hidden=false;setBusy(false);status(penitential.changed?'Conclusão do Ato Penitencial inserida. Confira e salve.':promises.changed?'Promessas batismais padrão inseridas. Confira e salve.':isDirty?'Novo rascunho, ainda não salvo':'Projeto salvo no Drive');ScriptoriumAutosave.afterOpen(isDirty);window.ScriptoriumEditorTabs?.reset(p.kind);window.ScriptoriumMissalPanel?.projectChanged();preview(false)}
+function openProject(data,id=null,v=0,isDirty=true){ScriptoriumAutosave.beforeOpen();if($('projects-dialog').open)$('projects-dialog').close();p=normalize(data);const promises=window.ScriptoriumMissalCore.ensureBaptismPromises(p);p=promises.project;const penitential=window.ScriptoriumMissalCore.ensurePenitentialConclusion(p);p=penitential.project;isDirty=isDirty||promises.changed||penitential.changed;projectId=id;version=v;selected=-1;dirty=isDirty;editNo++;requestId=null;pendingSave=null;for(const k of FIELDS){const el=$(k);if(el.type==='checkbox')el.checked=!!p[k];else el.value=String(p[k]??'')}$('kind').value=p.kind;$('kind').disabled=false;syncColumns();resetDay();renderFontLabels();renderBlocks();renderList();$('editor').hidden=false;$('preview-pane').hidden=false;setBusy(false);status(penitential.changed?'Conclusão do Ato Penitencial inserida. Confira e salve.':promises.changed?'Promessas batismais padrão inseridas. Confira e salve.':isDirty?'Novo rascunho, ainda não salvo':'Projeto salvo no Drive');ScriptoriumAutosave.afterOpen(isDirty);syncConflictSave();window.ScriptoriumEditorTabs?.reset(p.kind);window.ScriptoriumMissalPanel?.projectChanged();preview(false)}
 function syncColumns(){const fmt=p.format;for(const opt of $('columns').options)opt.disabled=fmt==='folheto'?opt.value!=='3':fmt==='a5'?opt.value!=='1':opt.value==='3';p.columns=fmt==='folheto'?3:fmt==='a5'?1:Math.min(2,Math.max(1,Number(p.columns)||1));$('preview-fold').disabled=$('print-fold').disabled=fmt==='a4';$('columns').value=String(p.columns)}
 function editorBlockName(b){
  const title=String(b.title||'').trim();
@@ -123,11 +124,27 @@ async function saveToDrive(auto=false){
  }catch(e){
   if(ScriptoriumAutosave.identity()!==c)return false;
   if(e.code&&['INVALID_INPUT','CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND','LIMIT'].includes(e.code))pendingSave=null;
-  status(e.message+(pendingSave?' Gravação não confirmada; será mantido o mesmo identificador.':''),true);
-  await ScriptoriumAutosave.failed(c,e.code,!!pendingSave);return false;
+  status(e.code==='CONFLICT'?'Outra revisão foi salva no Drive. Use Salvar cópia para preservar suas alterações.':e.message+(pendingSave?' Gravação não confirmada; será mantido o mesmo identificador.':''),true);
+  await ScriptoriumAutosave.failed(c,e.code,!!pendingSave);syncConflictSave();return false;
  }finally{if(ScriptoriumAutosave.identity()===c)setBusy(false)}
 }
-$('save').onclick=()=>saveToDrive(false);
+// A conflict must not overwrite a newer remote revision. Save only an explicitly
+// approved independent copy, after preserving the original local draft.
+async function saveConflictCopy(){
+ if(busy||!p||!ScriptoriumAutosave.hasConflict())return false;
+ if(navigator.onLine===false){status('Sem conexão. Seu rascunho continua protegido.',true);return false;}
+ if(!confirm('Existe outra revisão deste projeto no Drive. Salvar uma cópia independente com suas alterações? O projeto original será preservado.'))return false;
+ const c=ScriptoriumAutosave.identity(),stamp=editNo;setBusy(true);
+ try{
+  const durable=await ScriptoriumAutosave.flush();
+  if(ScriptoriumAutosave.identity()!==c||stamp!==editNo)return false;
+  if(!durable){status('Não foi possível proteger o rascunho. Exporte o projeto antes de continuar.',true);return false;}
+  const copy=clone(p);openProject(copy,null,0,true);ScriptoriumAutosave.changed();
+  return await saveToDrive(false);
+ }catch(e){status('Não foi possível salvar a cópia. '+e.message,true);return false;}
+ finally{if(ScriptoriumAutosave.identity()===c)setBusy(false);}
+}
+$('save').onclick=()=>ScriptoriumAutosave.hasConflict()?saveConflictCopy():saveToDrive(false);
 
 window.addEventListener('beforeunload',e=>{if(!ScriptoriumAutosave.durable()){ScriptoriumAutosave.flush();e.preventDefault();e.returnValue=''}});
 for(const [id,v] of Object.entries(MODELS)){for(const k of ['kind','new-kind'])$(k).append(new Option(v[0],id))}
@@ -258,6 +275,7 @@ const ScriptoriumAutosave=(()=>{
   if(c.blocked){clearTimeout(driveTimer);driveTimer=null}
   const ok=await flush();if(active===c&&ok)message(c.blocked?'Rascunho protegido; Drive requer atenção ('+c.blocked+').':unconfirmed?'Gravação não confirmada; rascunho protegido.':'Rascunho protegido; tente salvar novamente.',!!c.blocked);
  }
+ function hasConflict(){return blocked()==='CONFLICT'}
  function canSaveManual(){const code=blocked();return !code||!['CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND'].includes(code)}
  function resetManualBlock(){if(active&&['INVALID_INPUT','LIMIT'].includes(active.blocked))active.blocked=null}
  function stale(record){
@@ -384,7 +402,7 @@ const ScriptoriumAutosave=(()=>{
   await refreshList();return {inserted,skipped};
  }
 
-return Object.freeze({start,changed,allowLeave,beforeOpen,afterOpen,flush,durable,identity,beginSave,confirmed,failed,canSaveManual,resetManualBlock,clearSession,clearProject,hasDraft,closeWorkspace,refreshList,backupPrincipal,exportDrafts,importDrafts});
+return Object.freeze({start,changed,allowLeave,beforeOpen,afterOpen,flush,durable,identity,beginSave,confirmed,failed,hasConflict,canSaveManual,resetManualBlock,clearSession,clearProject,hasDraft,closeWorkspace,refreshList,backupPrincipal,exportDrafts,importDrafts});
 })();
 window.ScriptoriumAutosave=ScriptoriumAutosave;
 
