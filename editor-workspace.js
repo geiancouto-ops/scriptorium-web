@@ -12,7 +12,7 @@ function markDirty(review=true){editNo++;dirty=true;requestId=null;if(review){p.
 function element(tag,text,css){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(css)e.className=css;return e}
 function propLabel(name,value,change,area=false){const l=element('label',name),i=element(area?'textarea':'input');i.value=value??'';if(area)i.rows=6;i.addEventListener('input',()=>change(i.value));l.append(i);return l}
 function button(label,action,title){const b=element('button',label);b.type='button';if(title){b.title=title;b.setAttribute('aria-label',title)}b.addEventListener('click',action);return b}
-function syncConflictSave(){const b=$('save');b.textContent='Salvar';b.dataset.saveCopy='false';}
+function syncConflictSave(){const b=$('save');if(b.textContent.trim()!=='Salvar')b.textContent='Salvar';b.dataset.saveCopy='false';}
 function setBusy(on){busy=on;syncConflictSave();$('editor').inert=on;$('save').disabled=on||!p;$('new').disabled=on;$('open-json').disabled=on;$('download').disabled=on||!p;for(const b of $('project-list').querySelectorAll('button'))b.disabled=on}
 function allowLeave(){return ScriptoriumAutosave.allowLeave()}
 function template(kind){const t=MODELS[kind];return {schema:1,kind,title:t[0],parish:'',date:'',time:'',celebrant:'',readingMode:t[1],theme:'azul',fontSize:11,format:'a5',columns:1,editorialStyle:'classico',readingsApproved:false,reviewed:false,blocks:t[2].flatMap(title=>[{kind:'section',title,text:'',state:'ready'},...(title==='Liturgia da Palavra'?['Primeira leitura','Salmo responsorial','Aclamação ao Evangelho','Evangelho'].map(s=>({kind:'reading',title:s,text:'',state:'pending'})):[{kind:title.includes('Poemas')?'poem':'text',title,text:'',state:'pending'}])])}}
@@ -136,20 +136,22 @@ $('kind').onchange=()=>{const desired=$('kind').value;$('kind').value=p.kind;if(
 $('cancel-new').onclick=()=>$('new-dialog').close();$('confirm-new').onclick=()=>{if(!allowLeave())return;$('new-dialog').close();openProject(template($('new-kind').value))};
 $('open-json').onclick=()=>{if(allowLeave())$('file-json').click()};$('file-json').onchange=async()=>{try{const f=$('file-json').files[0];if(!f)return;if(f.size>8500000)throw new Error('Projeto muito grande.');openProject(normalize(JSON.parse(await f.text())));markDirty(false)}catch(e){status(e.message,true)}finally{$('file-json').value=''}};
 $('download').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));const a=element('a');a.href=url;a.download='Scriptorium_projeto.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
-/* Both automatic and explicit saves use the existing revision/idempotency RPC. */
+/* A bounded wait never cancels a local write; it prevents an unresponsive local transaction from locking the editor indefinitely. */
+async function boundedWait(task,ms,fallback){let timer;try{return await Promise.race([task,new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms)})]);}finally{clearTimeout(timer)}}
+/* Explicit saves use the existing revision/idempotency RPC; only brand-new drafts may be automatically created. */
 async function saveToDrive(auto=false){
- if(busy||!p)return false;
+ if(busy||!p||auto&&projectId)return false;
  if(!dirty&&!pendingSave){if(!auto)status('Projeto já salvo no Drive');return true}
  if(!ScriptoriumAutosave.canSaveManual()){if(!auto)status('O Drive exige atenção. Confira a revisão do projeto em Projetos.',true);return false}
  if(!auto)ScriptoriumAutosave.resetManualBlock();
- if(navigator.onLine===false){const local=await ScriptoriumAutosave.flush();status(local?'Sem conexão. Alterações protegidas neste navegador.':'Sem conexão e sem proteção local. Exporte o projeto.',true);return false}
+ if(navigator.onLine===false){const local=await boundedWait(ScriptoriumAutosave.flush(),6000,false);status(local?'Sem conexão. Alterações protegidas neste navegador.':'Sem conexão e sem proteção local. Exporte o projeto.',true);return false}
  const c=ScriptoriumAutosave.identity();if(!c)return false;
  busy=true;$('save').disabled=$('new').disabled=$('open-json').disabled=$('download').disabled=true;for(const b of $('project-list').querySelectorAll('button'))b.disabled=true;
  if(!pendingSave)pendingSave={stamp:editNo,data:clone(p),id:projectId,version,requestId:crypto.randomUUID()};
  const op=pendingSave;
  status(auto?'Salvando automaticamente no Drive…':'Salvando no Drive…');
  try{
-  const durable=await ScriptoriumAutosave.beginSave(op,!auto);
+  const durable=await boundedWait(ScriptoriumAutosave.beginSave(op,!auto),6000,false);
   if(ScriptoriumAutosave.identity()!==c)return false;
   if(!durable){
    status('Não foi possível guardar a operação neste navegador. Exporte o projeto para preservar suas alterações.',true);
@@ -165,35 +167,61 @@ async function saveToDrive(auto=false){
   const item={id:r.id,version:r.version,updatedAt:r.updatedAt,title:op.data.title,kind:op.data.kind};
   savedList=[item,...savedList.filter(x=>x.id!==r.id)];renderList();
   status(dirty?'Salvo; há alterações novas':'Salvo no Drive · revisão '+version);
-  await ScriptoriumAutosave.confirmed(c);return true;
+  await boundedWait(ScriptoriumAutosave.confirmed(c),6000,false);return true;
  }catch(e){
   if(ScriptoriumAutosave.identity()!==c)return false;
   if(e.code&&['INVALID_INPUT','CONFLICT','ARCHIVED','FORBIDDEN','NOT_FOUND','LIMIT'].includes(e.code))pendingSave=null;
   status(e.code==='CONFLICT'?'Houve uma nova revisão no Drive. Clique em Salvar para confirmar a atualização do mesmo projeto.':e.message+(pendingSave?' Gravação não confirmada; será mantido o mesmo identificador.':''),true);
-  await ScriptoriumAutosave.failed(c,e.code,!!pendingSave);syncConflictSave();return false;
+  // Set the conflict flag synchronously, but do not keep the Save control locked while IndexedDB finishes protecting the edits.
+  ScriptoriumAutosave.failed(c,e.code,!!pendingSave).catch(()=>{});syncConflictSave();return false;
  }finally{if(ScriptoriumAutosave.identity()===c)setBusy(false)}
 }
-// Explicit Save updates the same project, never forks it automatically.
+// A deliberate, visible confirmation, after retrieving the current revision.
+function askSaveConflict(localVersion,remoteVersion,protectedLocally){
+ const dialog=$('save-conflict-dialog');
+ $('save-conflict-versions').textContent='Sua revisão: '+localVersion+'. Revisão atual no Drive: '+remoteVersion+'.';
+ $('save-conflict-protection').textContent=protectedLocally?'Suas alterações estão protegidas neste navegador.':'A proteção local não foi confirmada. Mantenha a página aberta até concluir o salvamento.';
+ return new Promise(resolve=>{
+  dialog.returnValue='cancel';
+  const finish=()=>resolve(dialog.returnValue==='save');
+  dialog.addEventListener('close',finish,{once:true});
+  $('save-conflict-cancel').onclick=()=>dialog.close('cancel');
+  $('save-conflict-confirm').onclick=()=>dialog.close('save');
+  dialog.showModal();
+ });
+}
+async function resolveSaveConflict(){
+ if(!projectId){status('Conflito em projeto ainda não identificado. Recupere o rascunho em Projetos.',true);return false}
+ if(navigator.onLine===false){status('Sem conexão. Suas alterações continuam neste navegador.',true);return false}
+ const c=ScriptoriumAutosave.identity(),stamp=editNo,id=projectId;
+ setBusy(true);status('Consultando a revisão mais recente no Drive…');
+ try{
+  // A read timeout is safe: no write has been submitted yet.
+  const protectedLocally=await boundedWait(ScriptoriumAutosave.flush(),6000,false);
+  const remote=await boundedWait(rpc('loadProject',id),25000,null);
+  if(ScriptoriumAutosave.identity()!==c||stamp!==editNo||projectId!==id)return false;
+  if(!remote)throw Error('O Drive demorou para responder. Clique em Salvar para tentar novamente.');
+  if(remote.id!==id||!Number.isInteger(remote.version)||remote.version<1||remote.project?.kind!==p.kind)throw Error('Não foi possível confirmar a revisão do mesmo projeto.');
+  status('Confirme a atualização do projeto na janela aberta.');
+  if(!await askSaveConflict(version,remote.version,protectedLocally)){status('Atualização cancelada. Suas alterações não foram descartadas.');return false;}
+  if(ScriptoriumAutosave.identity()!==c||stamp!==editNo||projectId!==id)return false;
+  version=remote.version;pendingSave=null;requestId=null;dirty=true;ScriptoriumAutosave.acceptLatestRevision();return true;
+ }catch(e){status('Não foi possível atualizar o projeto. '+e.message,true);return false;}
+ finally{if(ScriptoriumAutosave.identity()===c)setBusy(false)}
+}
 async function saveExplicit(){
- if(busy||!p)return false;
- if(ScriptoriumAutosave.hasConflict()){
-  if(!projectId){status('Conflito em projeto ainda não identificado. Recupere o rascunho em Projetos.',true);return false;}
-  if(navigator.onLine===false){status('Sem conexão. Suas alterações estão protegidas.',true);return false;}
-  const c=ScriptoriumAutosave.identity(),stamp=editNo,id=projectId;
-  setBusy(true);
-  try{
-   if(!await ScriptoriumAutosave.flush()){status('Não foi possível proteger as alterações. Exporte antes de continuar.',true);return false;}
-   const remote=await rpc('loadProject',id);
-   if(ScriptoriumAutosave.identity()!==c||stamp!==editNo||projectId!==id)return false;
-   if(remote.id!==id||!Number.isInteger(remote.version)||remote.version<1||remote.project?.kind!==p.kind)throw Error('Não foi possível confirmar a revisão do mesmo projeto.');
-   if(!confirm('Existe uma revisão mais recente no Drive. Salvar suas alterações neste mesmo projeto? A revisão anterior ficará preservada.'))return false;
-   version=remote.version;pendingSave=null;requestId=null;dirty=true;ScriptoriumAutosave.acceptLatestRevision();
-  }catch(e){status('Não foi possível atualizar o projeto. '+e.message,true);return false;}
-  finally{if(ScriptoriumAutosave.identity()===c)setBusy(false);}
+ if(busy||!p||$('save-conflict-dialog').open)return false;
+ let confirmed=false;
+ if(ScriptoriumAutosave.hasConflict()){if(!await resolveSaveConflict())return false;confirmed=true;}
+ // If a new remote revision is first detected by this click, immediately
+ // show the confirmation instead of leaving the user to click twice.
+ for(let i=0;i<3;i++){
+  if(!await saveToDrive(false)){
+   if(!confirmed&&ScriptoriumAutosave.hasConflict()&&projectId){if(!await resolveSaveConflict())return false;confirmed=true;continue;}
+   return false;
+  }
+  if(!dirty&&!pendingSave)return true;
  }
- // A previous response may have been lost. Replay its exact request ID first,
- // then save the newest edits in the same project on this single explicit action.
- for(let i=0;i<3;i++){if(!await saveToDrive(false))return false;if(!dirty&&!pendingSave)return true;}
  status('Há novas edições durante o salvamento. Clique em Salvar novamente.',true);return false;
 }
 $('save').onclick=saveExplicit;
@@ -267,7 +295,7 @@ const ScriptoriumAutosave=(()=>{
   if(c.persisted===signature)return Promise.resolve(true);
   return enqueue(c,async()=>{
    try{const held=await ensureLock(c);if(!await held.renew())throw Error('Rascunho aberto em outra aba');await put(record);c.persisted=signature;c.storageFailed=false;
-    if(active===c&&principal===c.principal){message((projectId?'Alterações protegidas neste navegador':'Rascunho protegido neste navegador')+(c.blocked?' · Drive requer atenção':''));refreshList().catch(()=>{})}
+    if(active===c&&principal===c.principal&&signature===sig()){message((projectId?'Alterações protegidas neste navegador':'Rascunho protegido neste navegador')+(c.blocked?' · Drive requer atenção':''));refreshList().catch(()=>{})}
     return true;
    }catch(e){c.storageFailed=true;if(active===c)message('Rascunho não protegido neste navegador. Salve no Drive ou exporte.',true);return false}
   });
@@ -275,12 +303,12 @@ const ScriptoriumAutosave=(()=>{
  function durable(){return !p||!dirty&&!pendingSave||!active?.modified&&!pendingSave||active?.persisted===sig()}
  function scheduleLocal(){clearTimeout(localTimer);localTimer=setTimeout(()=>{localTimer=null;flush()},LOCAL_DELAY)}
  function scheduleDrive(delay=DRIVE_DELAY){
-  if(driveTimer||!principal||!active||!active.modified||active.blocked||active.holdForManual||!dirty&&!pendingSave)return;
-  driveTimer=setTimeout(async()=>{driveTimer=null;const c=active;if(!c||c.blocked||!principal)return;if(busy||navigator.onLine===false){scheduleDrive(DRIVE_DELAY);return}await saveToDrive(true);if(active===c&&(dirty||pendingSave)&&!c.blocked)scheduleDrive(DRIVE_DELAY)},delay);
+  if(driveTimer||projectId||!principal||!active||!active.modified||active.blocked||active.holdForManual||!dirty&&!pendingSave)return;
+  driveTimer=setTimeout(async()=>{driveTimer=null;const c=active;if(!c||projectId||c.blocked||!principal)return;if(busy||navigator.onLine===false){scheduleDrive(DRIVE_DELAY);return}await saveToDrive(true);if(active===c&&(dirty||pendingSave)&&!c.blocked)scheduleDrive(DRIVE_DELAY)},delay);
  }
  function changed(){
   if(!principal||!active)return;
-  active.modified=true;if(['INVALID_INPUT','LIMIT'].includes(active.blocked))active.blocked=null;scheduleLocal();scheduleDrive();message(projectId?'Protegendo alterações do projeto…':'Protegendo rascunho…');
+  active.modified=true;if(['INVALID_INPUT','LIMIT'].includes(active.blocked))active.blocked=null;scheduleLocal();scheduleDrive();message(projectId?'Protegendo alterações no projeto. Clique em Salvar quando terminar.':'Protegendo rascunho…');
  }
  function allowLeave(){
   if(busy)return false;
@@ -325,7 +353,7 @@ const ScriptoriumAutosave=(()=>{
   else if(code==='INVALID_INPUT'||code==='LIMIT')c.blocked=code;
   else if(unconfirmed)c.blocked=null;
   if(c.blocked){clearTimeout(driveTimer);driveTimer=null}
-  const ok=await flush();if(active===c&&ok)message(c.blocked==='CONFLICT'&&projectId?'Alterações protegidas. Clique em Salvar para confirmar a revisão.':c.blocked?'Alterações protegidas; Drive requer atenção ('+c.blocked+').':unconfirmed?'Gravação não confirmada; alterações protegidas.':'Alterações protegidas; tente salvar novamente.',!!c.blocked);
+  const failedSignature=sig();const ok=await flush();if(active===c&&ok&&failedSignature===sig()&&!busy)message(c.blocked==='CONFLICT'&&projectId?'Alterações protegidas. Clique em Salvar para confirmar a revisão.':c.blocked?'Alterações protegidas; Drive requer atenção ('+c.blocked+').':unconfirmed?'Gravação não confirmada; alterações protegidas.':'Alterações protegidas; tente salvar novamente.',!!c.blocked);
  }
  function hasConflict(){return blocked()==='CONFLICT'}
  function acceptLatestRevision(){if(active?.blocked==='CONFLICT'){active.blocked=null;active.modified=true;active.holdForManual=false;active.persisted=null;}}
