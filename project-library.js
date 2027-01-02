@@ -9,7 +9,7 @@
  function fmt(iso){if(!iso)return '';try{return new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(new Date(iso))}catch(_){return ''}}
  function info(item,canOpen){
   const title=element('div',undefined,'project-card-title');
-  title.className='project-card-title';title.append(element('strong',item.title),element('small',[MODELS[item.kind]?.[0]||item.kind,fmt(item.updatedAt)].filter(Boolean).join(' · ')));return title;
+  title.className='project-card-title';title.append(element('strong',item.title),element('small',[MODELS[item.kind]?.[0]||item.kind,fmt(item.updatedAt)].filter(Boolean).join(' · ')));if(canOpen&&window.ScriptoriumAutosave?.pendingForProject(item.id))title.append(element('small','Alterações pendentes neste navegador','project-local-status'));return title;
  }
  function render(){
   activeList.replaceChildren();
@@ -34,6 +34,8 @@
  }
  async function open(item){
   if(op||busy||!allowLeave())return;
+  if(await window.ScriptoriumAutosave?.resumeProject(item.id))return;
+  if(op||busy)return;
   const stamp=epoch;state(true);msg('Abrindo projeto…');
   try{const r=await rpc('loadProject',item.id);if(stamp!==epoch)return;openProject(normalize(r.project),r.id,r.version,false);msg('')}
   catch(e){msg(e.message,true);status(e.message,true)}
