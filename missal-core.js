@@ -9,7 +9,7 @@
    if(!x||!clean(x.id,40)||!clean(x.title,160)||!clean(x.category,70)||refs.has(x.id)||x.textAvailable!==false)throw Error('Entrada de catálogo inválida.');
    let reference=null;if(x.reference!==undefined){const u=new URL(x.reference);if(u.protocol!=='https:'||u.hostname!=='hojeediadeliturgia.wordpress.com'||u.username||u.password)throw Error('Referência inválida.');reference=u.href;}refs.set(x.id,Object.freeze({id:x.id,title:x.title,category:x.category,reference}));
   }
-  let texts=new Map(),prefaces=new Map(),communionRite=null;
+  let texts=new Map(),prefaces=new Map(),communionRite=null,initialGreetings=new Map();
   function importFile(raw,authorized){
    if(authorized!==true)throw Error('Confirme a autorização de uso do arquivo.');
    if(typeof raw!=='string'||raw.length>MAX)throw Error('Arquivo de orações excede o limite.');
@@ -21,12 +21,12 @@
     if(x.firstCommunionText!==undefined&&!clean(x.firstCommunionText,30000))throw Error('Variante de Primeira Comunhão inválida.');
     next.set(x.id,Object.freeze({text:x.text,source:x.source,...(x.firstCommunionText?{firstCommunionText:x.firstCommunionText}:{})}));
    }
-   const validated=validatePrefaces(data.prefaces),rite=validateCommunionRite(data.communionRite);texts=next;prefaces=validated;communionRite=rite;return texts.size;
+   const validated=validatePrefaces(data.prefaces),rite=validateCommunionRite(data.communionRite);const greetings=validateInitialGreetings(data.initialGreetings);texts=next;prefaces=validated;communionRite=rite;initialGreetings=greetings;return texts.size;
   }
   function list(){return Array.from(refs.values(),r=>({...r,textAvailable:texts.has(r.id)}))}
   function get(id){const r=refs.get(id);if(!r)throw Error('Oração inexistente.');return {...r,textAvailable:texts.has(id),...(texts.get(id)||{})}}
   function block(id,kind){const r=get(id);if(!r.textAvailable)throw Error('Importe o texto autorizado antes de inserir.');return {kind:'dialogue',slot:'missal:'+r.id,title:r.title,text:kind==='primeira'&&r.firstCommunionText?r.firstCommunionText:r.text,source:'Missal CNBB 2023 · '+r.source,state:'pending'};}
-  return Object.freeze({list,get,block,importFile,prefaces:()=>Array.from(prefaces.values()),preface:id=>prefaces.get(id)||null,communionRite:()=>communionRite,clear:()=>{texts.clear();prefaces.clear();communionRite=null}});
+  return Object.freeze({list,get,block,importFile,prefaces:()=>Array.from(prefaces.values()),preface:id=>prefaces.get(id)||null,communionRite:()=>communionRite,initialGreetings:()=>Array.from(initialGreetings.entries()),clear:()=>{texts.clear();prefaces.clear();communionRite=null;initialGreetings.clear()}});
  }
  // Use only a selected, authorized, existing repository entry; never generate song text.
 function songMatchesSanctus(song){
@@ -419,5 +419,85 @@ function ensureBaptismPromises(project){
  return {project:{...project,blocks,reviewed:false},changed:true};
 }
 
- const api={ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+const GREETING_CATALOG=Object.freeze([
+ {id:'a',label:'A · Graça de Cristo, amor do Pai e comunhão do Espírito',ref:'2Cor 13,13'},
+ {id:'b',label:'B · Graça e paz do Pai e de Jesus Cristo',ref:'1Cor 1,3'},
+ {id:'c',label:'C · Amor de Deus e constância de Cristo',ref:'2Ts 3,5'},
+ {id:'d',label:'D · Deus da esperança',ref:'Rm 15,13'},
+ {id:'e',label:'E · Paz e fé aos irmãos',ref:'Ef 6,23'},
+ {id:'f',label:'F · Eleição e santificação pelo Espírito',ref:'1Pd 1,1-2'},
+ {id:'g',label:'G · Graça e paz do Deus eterno',ref:'Ap 1,8'},
+ {id:'h',label:'H · Saudação breve',ref:''},
+ {id:'bishop',label:'Saudação própria do bispo',ref:''}
+].map(Object.freeze));
+const GREETING_IDS=new Set(GREETING_CATALOG.map(x=>x.id));
+function validateInitialGreetings(value){
+ const rows=value===undefined?[]:value;if(!Array.isArray(rows)||rows.length>GREETING_CATALOG.length)throw Error('Catálogo de saudações inválido.');
+ const result=new Map();
+ for(const row of rows){if(!row||Object.keys(row).some(k=>!['id','text','source'].includes(k))||!GREETING_IDS.has(row.id)||result.has(row.id)||!clean(row.text,600)||!clean(row.source,320)||/[<>\[\]\r\n]/u.test(row.text)||/[<>\[\]\r\n]/u.test(row.source))throw Error('Texto de saudação inválido ou repetido: confira a fórmula.');result.set(row.id,Object.freeze({id:row.id,text:row.text.trim(),source:row.source.trim()}))}
+ return result;
+}
+function initialGreetingSection(blocks){const starts=blocks.map((b,i)=>b.kind==='section'&&riteNorm(b.title)==='ritos iniciais'?i:-1).filter(i=>i>=0);if(starts.length!==1)throw Error('Crie uma única seção Ritos Iniciais antes de inserir.');let start=starts[0],end=start+1;while(end<blocks.length&&blocks[end].kind!=='section')end++;return {start,end};}
+function insertInitialGreeting(blocks,selected){
+ const entry=validateInitialGreetings([selected]).get(selected.id);if(!entry)throw Error('Escolha uma fórmula válida.');
+ const {start,end}=initialGreetingSection(blocks),prefix='liturgy:initial-greeting:';
+ const managed=blocks.map((b,i)=>b.slot?.startsWith(prefix)?i:-1).filter(i=>i>=0);
+ if(managed.length>1||managed.some(i=>i<=start||i>=end))throw Error('Existe uma saudação fora do lugar correto. Confira os blocos.');
+ const segment=blocks.slice(start+1,end);
+ if(segment.some(b=>!b.slot?.startsWith(prefix)&&['dialogue','text'].includes(b.kind)&&(/\bem nome do pai\b/iu.test(b.text)||(/saudacao inicial|saudacao/.test(riteNorm(b.title))&&b.text?.trim()))))throw Error('Já existe uma saudação manual nesta seção. Confira e remova somente o bloco antigo se desejar substituí-lo.');
+ const line=entry.text;
+ const response=entry.id==='h'?'Ele está no meio de nós.':'Bendito seja Deus que nos reuniu no amor de Cristo.';
+ const block={kind:'dialogue',title:'',slot:prefix+entry.id,text:['PR.: Em nome do Pai † e do Filho e do Espírito Santo.','AS.: Amém!','PR.: '+line,'AS.: '+response].join('\n'),state:'pending',source:('Saudação inicial · '+entry.source).slice(0,500)};
+ const keep=segment.filter(b=>!b.slot?.startsWith(prefix)&&!(b.kind==='text'&&!b.text?.trim()&&riteNorm(b.title)==='ritos iniciais'));
+ const isEntrance=b=>b.kind==='song'&&/^(?:entrada|abertura|canto de entrada|canto de abertura)$/.test(riteNorm(b.option||''));
+ const before=keep.reduce((last,b,i)=>isEntrance(b)?i+1:last,0);
+ const next=[...blocks.slice(0,start+1),...keep.slice(0,before),block,...keep.slice(before),...blocks.slice(end)];
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+1+before};
+}
+
+function collectFormulary(row,date,selected){
+ if(!selected||!clean(selected.id,250)||!clean(selected.title,250)||!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||!row||row.id!==selected.id||row.title!==selected.title)throw Error('A coleta não corresponde à celebração selecionada.');
+ let text=row.collect;
+ if(!clean(text,2500)||/[<>\[\]]/u.test(text)||/^(?:não há|não se (?:diz|faz|reza)|omite-se|sem oração)/iu.test(text.trim()))throw Error('A fonte não retornou uma coleta válida para este formulário; confira no Missal.');
+ text=text.replace(/\r?\n/g,' ').replace(/\s+/g,' ').trim().replace(/^Oremos[.!:]\s*/iu,'').replace(/\s+Amém[.!]?$/iu,'').trim();
+ if(!text)throw Error('A fonte não retornou a coleta completa.');
+ return {date,id:selected.id,text,source:'API Liturgia Diária V3 (independente) · '+date+' · '+selected.id+' · conferir CNBB'};
+}
+function insertCollect(blocks,form){
+ const {start,end}=initialGreetingSection(blocks),slot='liturgy:collect';
+ const found=blocks.map((b,i)=>b.slot===slot?i:-1).filter(i=>i>=0);
+ if(found.length>1||found.some(i=>i<=start||i>=end))throw Error('Há coleta automática fora do lugar correto. Confira os blocos.');
+ const segment=blocks.slice(start+1,end);
+ if(segment.some(b=>b.slot!==slot&&['text','dialogue'].includes(b.kind)&&b.text?.trim()&&(/^(?:oracao (?:da coleta|do dia)|coleta)$/.test(riteNorm(b.title))||/^\s*(?:PR\.?\s*:\s*)?Oremos[.!:]\s*\S/iu.test(b.text))))throw Error('Já existe uma oração da coleta manual. Confira antes de substituir.');
+ const keep=segment.filter(b=>b.slot!==slot&&!(b.kind==='text'&&!b.text?.trim()&&/^(?:oracao (?:da coleta|do dia)|coleta)$/.test(riteNorm(b.title))));
+ const block={kind:'dialogue',title:'Oração da Coleta',slot,text:'PR.: Oremos. '+form.text+'\nAS.: Amém.',source:form.source,state:'pending',fromDaily:true,sourceDate:form.date};
+ const next=[...blocks.slice(0,start+1),...keep,block,...blocks.slice(end)];
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ return {blocks:next,selected:start+keep.length+1};
+}
+function collectMatches(block,project){return block.slot!=='liturgy:collect'||block.sourceDate===project.date&&project.liturgyDate===project.date&&!!project.celebration?.id&&block.source==='API Liturgia Diária V3 (independente) · '+project.date+' · '+project.celebration.id+' · conferir CNBB';}
+function mergeGreetingsLibrary(current,patch){
+ if(!current||current.edition!==EDITION||current.language!==LANGUAGE||current.schema!==1||!Array.isArray(current.items)||!patch||patch.schema!==1||patch.edition!==EDITION||patch.language!==LANGUAGE||Object.keys(patch).some(k=>!['schema','edition','language','initialGreetings'].includes(k)))throw Error('Arquivo de saudações ou biblioteca inválido.');
+ const map=validateInitialGreetings(current.initialGreetings);const rows=validateInitialGreetings(patch.initialGreetings);if(!rows.size)throw Error('Nenhuma saudação para importar.');for(const [k,v] of rows)map.set(k,v);
+ return {...current,initialGreetings:Array.from(map.values())};
+}
+
+function ensurePenitentialConclusion(project){
+ const no={project,changed:false};if(!project||project.kind==='poesia'||!Array.isArray(project.blocks))return no;
+ let section;try{section=initialGreetingSection(project.blocks)}catch{return no}
+ const {start,end}=section,segment=project.blocks.slice(start+1,end),slot='liturgy:penitential-conclusion';
+ const known=segment.some(b=>b.slot===slot||(['dialogue','text','rubric'].includes(b.kind)&&/deus todo.poderoso\s*,?\s*tenha compaix[aã]o de n[oó]s/iu.test(b.text)));
+ if(known)return no;
+ const songs=segment.map((b,i)=>b.kind==='song'&&/^(?:ato penitencial|canto penitencial|perdao|hino do perdao|canto do perdao)$/.test(riteNorm(b.option||''))&&b.text?.trim()?i:-1).filter(i=>i>=0);
+ if(songs.length!==1||project.blocks.length>=300)return no;
+ // An aspersion is an alternate initial rite, not the penitential act.
+ if(segment.some(b=>/aspersao/.test(riteNorm(b.title))&&b.kind!=='song'&&b.text?.trim()))return no;
+ const block={kind:'dialogue',title:'',slot,text:'PR.: Deus todo-poderoso tenha compaixão de nós, perdoe os nossos pecados e nos conduza à vida eterna.\nAS.: Amém!',source:'Texto fornecido por Geian Couto · conferência celebrante',state:'pending'};
+ const blocks=project.blocks.slice();blocks.splice(start+2+songs[0],0,block);
+ if(JSON.stringify(blocks).length>750000)return no;
+ return {project:{...project,blocks,reviewed:false},changed:true};
+}
+
+ const api={GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);

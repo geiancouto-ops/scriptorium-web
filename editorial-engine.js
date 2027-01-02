@@ -136,12 +136,14 @@ function terminalPhrase(value,pattern){
 }
 const responsePattern=/(?<![\p{L}\p{N}])(?:[—–-]\s*)?(?:R\s*[.:]{1,2}\s*|℟\s*[:.]?\s*)?(?:Gra[çc]as\s+a\s+Deus|Gl[óo]ria\s+a\s+v[óo]s\s*,?\s*Senhor)[.!?]?\s*$/iu;
 const formulaPattern=/(?<![\p{L}\p{N}])(?:[—–-]\s*)?Palavra\s+(?:do\s+Senhor|da\s+Salva[çc][aã]o)[.!?]?\s*$/iu;
-const proclamationHead=/^(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho(?:\s+de\s+Jesus\s+Cristo)?\s+segundo\s+/iu;
+const proclamationHead=/^(?:[—–✠†✝✟☩✚✞✛✜+\-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho(?:\s+de\s+Jesus\s+Cristo)?(?:\s*[✠†✝✟☩✚✞✛✜+])*\s+segundo\s+(?:[✠†✝✟☩✚✞✛✜+]\s*)*/iu;
 function proclamationCross(value){
- const existing=proclamationHead.exec(value);if(!existing)return value;
- const at=existing[0].length;
- if(value.startsWith('+'))return '✠'+value.slice(1);if(value[at]==='+')return value.slice(0,at)+'✠'+value.slice(at+1);return /^[✠†✝✟]/u.test(value.slice(at))||/^[✠†✝✟]/u.test(value)?value:value.slice(0,at)+'✠ '+value.slice(at);
+ const match=proclamationHead.exec(value);if(!match)return value;
+ const h=match[0],mark=h.match(/[✠†✝✟☩✚✞✛✜]/u)?.[0]||'✠';
+ const head=h.replace(/^[✠†✝✟☩✚✞✛✜+]\s*/u,'').replace(/\s*[✠†✝✟☩✚✞✛✜+]\s*/gu,' ').replace(/\s+segundo\s*$/iu,'').trimEnd();
+ return head+(/\bJesus\s+Cristo$/iu.test(head)?'':' de Jesus Cristo')+' '+mark+' segundo '+value.slice(h.length);
 }
+
 // Common Brazilian Catholic reference abbreviations. No biblical text is synthesized.
 function readingProclamation(ref){
  const raw=txt(ref).trim().replace(/^[(\[]\s*/,'');
@@ -169,7 +171,7 @@ function formattedReading(value,b){
  if(gospel&&role.author){
   if(proclamationHead.test(value))value=proclamationCross(value);
   else if(!proclamationHead.test(txt(b.title))&&!/^\s*(?:[—–✠†✝✟+-]\s*)?Proclama[çc][aã]o\s+do\s+(?:santo\s+)?Evangelho\b/iu.test(value)){
-   value='Proclamação do Evangelho de Jesus Cristo segundo ✠ '+role.author+'.\n\n'+value;
+   value='Proclamação do Evangelho de Jesus Cristo ✠ segundo '+role.author+'.\n\n'+value;
   }
  }
  if(!gospel&&!readingOpening.test(value)&&!readingOpening.test(txt(b.title))){const opening=readingProclamation(b.ref);if(opening)value=opening+'\n\n'+value;}
