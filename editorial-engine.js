@@ -258,15 +258,25 @@ function pieces(project){
    const ranges=[...refrainMarks(value,b),...formatted.responses].sort((a,b)=>a.start-b.start),refrains=[];
    for(const range of ranges){const previous=refrains[refrains.length-1];if(previous&&range.start<=previous.end)previous.end=Math.max(previous.end,range.end);else refrains.push({...range})}
    const marks=b.kind==='reading'?verseMarks(value,b.ref).filter(v=>!refrains.some(r=>v.start<r.end&&v.end>r.start)):[];
-   const paragraphs=value.split(/\r?\n\s*\r?\n/);if(formatted.tail&&paragraphs.length>1){const last=paragraphs.pop(),prior=paragraphs.pop();const lastAt=value.lastIndexOf(last),priorAt=value.lastIndexOf(prior,lastAt-prior.length);if(priorAt>=0&&lastAt>=formatted.tail.start-4&&lastAt<=formatted.tail.start+4)paragraphs.push(value.slice(priorAt));else paragraphs.push(prior,last)}let cursor=0;
-   for(const raw of paragraphs){
+   // In daily psalms each dash starts a stanza even when the source has no blank lines.
+   const psalm=project.kind!=='poesia'&&b.kind==='reading'&&/^salmo\b/iu.test(headingTitle.normalize('NFC'));
+   const paragraphs=psalm?value.split(/\r?\n(?:[ \t]*\r?\n)+|\r?\n(?=[ \t]*[—–-][ \t]+)/u):value.split(/\r?\n\s*\r?\n/);if(formatted.tail&&paragraphs.length>1){const last=paragraphs.pop(),prior=paragraphs.pop();const lastAt=value.lastIndexOf(last),priorAt=value.lastIndexOf(prior,lastAt-prior.length);if(priorAt>=0&&lastAt>=formatted.tail.start-4&&lastAt<=formatted.tail.start+4)paragraphs.push(value.slice(priorAt));else paragraphs.push(prior,last)}let cursor=0;
+   for(const [paragraphIndex,raw] of paragraphs.entries()){
     const part=txt(raw),at=value.indexOf(raw,cursor);cursor=at+raw.length;if(!part)continue;
     const offset=at+raw.indexOf(part),end=offset+part.length;
     const spans=marks.filter(v=>v.start>=offset&&v.end<=end).map(v=>({start:v.start-offset,end:v.end-offset,keepUntil:Math.min(end,v.keepUntil)-offset}));
     const bold=refrains.filter(r=>r.start<end&&r.end>offset).map(r=>({start:Math.max(offset,r.start)-offset,end:Math.min(end,r.end)-offset}));
     const tail=formatted.tail;
     const protectedRanges=[];if(tail&&tail.start>=offset&&tail.end<=end){const local=tail.start-offset,words=[...part.slice(0,local).matchAll(/\S+/gu)];const start=words.length?words[Math.max(0,words.length-12)].index:local;protectedRanges.push({start,keepUntil:tail.end-offset});}
-    add(b.kind,part,false,'',0,spans,bold,protectedRanges);if(b.kind==='song'&&project.kind!=='poesia'&&(/^missal-santo:/.test(b.slot||'')||/^(?:santo|sanctus)$/iu.test(txt(b.option).trim())))result.at(-1).sanctus=true;
+    // Keep the heading/reference and a standalone refrain with the first stanza;
+    // thereafter place each short stanza independently if its entire box fits.
+    const refrainOnly=psalm&&paragraphIndex<paragraphs.length-1&&bold.some(r=>r.start===0&&r.end===part.length);
+    add(b.kind,part,refrainOnly,'',0,spans,bold,protectedRanges);
+    if(psalm){const piece=result.at(-1);piece.psalm=true;
+     // Preserve compact consecutive dash stanzas; original blank lines retain the normal paragraph gap.
+     if(/^\r?\n[ \t]*[—–-][ \t]+/u.test(value.slice(at+raw.length)))piece.psalmTight=true;
+    }
+    if(b.kind==='song'&&project.kind!=='poesia'&&(/^missal-santo:/.test(b.slot||'')||/^(?:santo|sanctus)$/iu.test(txt(b.option).trim())))result.at(-1).sanctus=true;
    }
   }else if(b.kind==='poem'){
    for(let s of value.split(/\r?\n\s*\r?\n/))add(b.kind,s)
@@ -279,6 +289,8 @@ function pieces(project){
 }
 function makePiece(p,text,continuation=false,offset=0){
  const el=node('div','se-piece se-'+p.type+(p.sanctus?' se-sanctus':'')+(continuation?' se-continuation':''));
+ if(p.psalmTight)el.style.paddingBottom='0';
+ if(p.psalm&&p.keep)el.classList.add('se-psalm-refrain');
  if(!continuation&&p.num)el.appendChild(node('span','se-number',String(p.num)));
  if(!continuation&&p.prefix)el.appendChild(node('strong',p.type==='body'||p.type==='missal-response'?'se-speaker':'',p.prefix));
  const spoken=p.prefix&&(p.type==='body'||p.type==='missal-response')?node('span','se-spoken-text'):el;if(spoken!==el)el.appendChild(spoken);
@@ -425,7 +437,7 @@ function render(project,target,options={}){
  function bodySample(p,chain=[]){
   let sample=makePiece(p,p.text);
   currentCol.append(sample);
-  const style=getComputedStyle(sample), line=parseFloat(style.lineHeight);if(p.type==='song'){const measure=e=>{const s=getComputedStyle(e);return e.getBoundingClientRect().height+parseFloat(s.marginTop||0)+parseFloat(s.marginBottom||0)};let required=measure(sample);for(const header of chain){currentCol.append(header);required+=measure(header);header.remove()}if(required<=currentCol.clientHeight+1){sample.remove();return sample;}}
+  const style=getComputedStyle(sample), line=parseFloat(style.lineHeight);if(p.type==='song'||p.psalm){const measure=e=>{const s=getComputedStyle(e);return e.getBoundingClientRect().height+parseFloat(s.marginTop||0)+parseFloat(s.marginBottom||0)};let required=measure(sample);for(const header of chain){currentCol.append(header);required+=measure(header);header.remove()}if(required<=currentCol.clientHeight+1){sample.remove();return sample;}}
   sample.style.maxHeight=(line*2+parseFloat(style.paddingBottom||0))+'px';
   sample.style.overflow='hidden';sample.remove();return sample;
  }
@@ -437,7 +449,7 @@ function render(project,target,options={}){
    // Prefer the next column for a whole short paragraph or stanza.
    if(currentCol.childElementCount){
     currentCol.append(whole);let height=whole.getBoundingClientRect().height;whole.remove();
-    if(height<=(p.type==='song'?currentCol.clientHeight:currentCol.clientHeight*.38)&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit')){advance();continue}
+    if(height<=((p.type==='song'||p.psalm)?currentCol.clientHeight:currentCol.clientHeight*.38)&&!currentCol.lastElementChild?.matches('.se-section,.se-heading,.se-ref,.se-option,.se-song-heading,.se-song-credit,.se-psalm-refrain')){advance();continue}
    }
    const chars=Array.from(rest);let low=1,high=chars.length,best=0;
    while(low<=high){let mid=(low+high)>>1, trial=makePiece(p,chars.slice(0,mid).join(''),continuation,offset);
