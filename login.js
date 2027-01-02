@@ -8,9 +8,27 @@
  window.addEventListener('scriptorium:connection',e=>{if(['connecting','ready','error'].includes(e.detail)){connectionPhase=e.detail;presentation()}});
  const msg=(s,error=false)=>{el('otp-status').textContent=s;el('otp-status').classList.toggle('otp-error',error)};
  const raw=(action,args)=>window.ScriptoriumRPC('scriptoriumRpc',action,args);
+ // The overlay reveals the actual existing SVG paths, with an excerpt of its own source.
+ let splashShown=false,splashTimer=null,splashEnd=null;
+ function showSplash(){
+  if(splashShown)return;splashShown=true;
+  const node=el('otp-splash'),card=document.querySelector('.otp-card');
+  if(!node||!card||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const graphic=node.querySelector('.otp-splash-logo svg'),code=el('otp-svg-code'),label=el('otp-splash-message'),skip=el('otp-splash-skip');
+  if(!graphic||!code||!label||!skip)return;
+  graphic.querySelectorAll('path').forEach((p,i)=>p.style.setProperty('--intro-order',String(i)));
+  const lines=code.dataset.source||'';
+  let finished=false,offset=0;
+  function close(focus=false){if(finished)return;finished=true;clearInterval(splashTimer);clearTimeout(splashEnd);card.inert=false;node.classList.add('exiting');node.setAttribute('aria-hidden','true');skip.disabled=true;setTimeout(()=>{node.hidden=true;if(focus&&!el('otp-email').disabled)el('otp-email').focus()},230);}
+  node.hidden=false;node.removeAttribute('aria-hidden');card.inert=true;code.textContent='';skip.onclick=()=>close(true);
+  const total=lines.length,started=performance.now();
+  const update=()=>{if(finished)return;const elapsed=performance.now()-started;offset=Math.min(total,Math.floor(total*elapsed/1880));code.textContent=lines.slice(0,offset);code.parentElement.scrollTop=code.parentElement.scrollHeight;if(offset===total){clearInterval(splashTimer);label.textContent='Marca revelada.'}};
+  splashTimer=setInterval(update,36);update();splashEnd=setTimeout(()=>close(false),2350);
+ }
+
  function viewLogin(){window.ScriptoriumAdmin?.lock();window.ScriptoriumSongs?.lock();
   document.querySelector('header.app-header').hidden=true;el('otp-panel').hidden=false;el('workspace').hidden=true;el('logout').hidden=true;el('save').hidden=true;el('download').hidden=true;
-  el('save-status').textContent='Acesso privado';
+  el('save-status').textContent='Acesso privado';showSplash();
  }
  function viewApp(){
   document.querySelector('header.app-header').hidden=false;el('otp-panel').hidden=true;el('workspace').hidden=false;el('logout').hidden=false;el('save').hidden=false;el('download').hidden=false;
