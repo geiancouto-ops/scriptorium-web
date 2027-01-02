@@ -385,8 +385,10 @@ function bookletOmissionProjection(project){
   }
   return b;
  });
+ // Keep the marker only in the saved project. Omit an empty section heading
+ // if no offertory, Santo or other printable text remains.
  const li=eucharisticSections(blocks)[0];
- blocks.splice(sectionEnd(blocks,li),0,{kind:'rubric',title:'',text:omissionNote,slot:omissionSlot,state:'ready'});
+ if(li!==undefined&&sectionEnd(blocks,li)===li+1)blocks.splice(li,1);
  return {project:{...project,blocks},errors:[],warnings:['Oração Eucarística omitida intencionalmente do livreto; o celebrante a proclamará.']};
 }
 // A single transactional replacement of the identified prayer, not of the

@@ -727,6 +727,15 @@ const aiPanel=$('editorial-ai-panel'),aiType=$('editorial-ai-type'),aiConsent=$(
 const aiCount=$('editorial-ai-count'),aiCountWrap=$('editorial-ai-count-wrap');
 let aiProject=null,aiStamp='',aiReady=false,aiBusy=false,aiToken=0,aiResult=null,aiJob=null;
 const aiGlobal=$('editorial-ai-job');
+function editorialConfirm(title,message,note,accept){
+ const dialog=$('editorial-confirm-dialog'),cancel=$('editorial-confirm-cancel'),ok=$('editorial-confirm-accept');
+ if(dialog.open)return Promise.resolve(false);
+ $('editorial-confirm-title').textContent=title;$('editorial-confirm-message').textContent=message;$('editorial-confirm-note').textContent=note;ok.textContent=accept;
+ return new Promise(resolve=>{
+  dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='accept'),{once:true});
+  cancel.onclick=()=>dialog.close('cancel');ok.onclick=()=>dialog.close('accept');dialog.showModal();cancel.focus();
+ });
+}
 function aiGlobalStatus(message){aiGlobal.hidden=!message;aiGlobal.textContent=message;}
 function aiContext(){
  if(!p||p.kind==='poesia'||!p.date||p.liturgyDate!==p.date||!p.celebration?.id)return null;
@@ -761,7 +770,11 @@ aiPanel.addEventListener('toggle',()=>{if(aiPanel.open){aiRefresh();if(!aiJob&&!
 aiType.onchange=()=>{aiRefresh();if(aiPanel.open&&!aiReady)aiConnect()};aiCount.onchange=()=>{aiRefresh();if(aiPanel.open&&!aiReady)aiConnect()};aiConsent.onchange=aiRefresh;aiCheck.onchange=aiRefresh;aiDraft.oninput=()=>{aiCheck.checked=false;aiRefresh()};
 aiGenerate.onclick=async()=>{
  aiRefresh();const context=aiContext(),snapshot=p;if(!context||aiGenerate.disabled)return;
- if(aiDraft.value.trim()&&!confirm('Gerar outro rascunho? O texto atual deste campo será substituído, mas o livreto não será alterado.'))return;
+ const priorDraft=aiDraft.value,priorToken=aiToken,priorStamp=JSON.stringify(context);
+ if(priorDraft.trim()){
+  if(!await editorialConfirm('Gerar novo rascunho?','O texto atual do campo será substituído pela próxima resposta do Gemini.','Seu livreto permanecerá intacto. Uma nova geração consome uma tentativa da cota.','Gerar novo'))return;
+  if(p!==snapshot||aiToken!==priorToken||JSON.stringify(aiContext())!==priorStamp||aiDraft.value!==priorDraft||aiJob||aiGenerate.disabled){aiStatus.textContent='O contexto mudou. Confira antes de gerar novamente.';return;}
+ }
  const token=++aiToken,stamp=JSON.stringify(context),job={token,snapshot};aiJob=job;aiBusy=true;aiCheck.checked=false;aiRefresh();aiStatus.textContent='Preparando o texto com Gemini… Você pode continuar editando este livreto; não feche nem recarregue a página.';aiGlobalStatus('Gemini · gerando texto…');
  const delay=setTimeout(()=>{if(aiJob===job){aiGlobalStatus('Gemini · ainda gerando…');if(token===aiToken&&p===snapshot)aiStatus.textContent='O Gemini está demorando mais que o habitual. Pode continuar editando; aguarde a resposta sem enviar outro pedido.'}},20000);
  try{const v=await rpc('aiDraft',context);if(p!==snapshot||token!==aiToken||JSON.stringify(aiContext())!==stamp)return;if(!v||typeof v.draft!=='string'||!v.draft.trim()||v.draft.length>(context.type==='catechesis'?4000:1800))throw Error('A resposta foi inválida.');aiDraft.value=v.draft;aiResult={context:stamp,type:context.type};aiStatus.textContent='Leia e revise o rascunho antes de usar. Gerações restantes hoje: '+v.remaining+'.';aiGlobalStatus('Gemini · rascunho pronto em Conteúdo');}
@@ -769,19 +782,23 @@ aiGenerate.onclick=async()=>{
  finally{clearTimeout(delay);if(aiJob===job){aiJob=null;if(token===aiToken&&p===snapshot){aiBusy=false;aiRefresh();}else{aiGlobalStatus('');if(aiContext())aiStatus.textContent='A tentativa anterior terminou. Gere um texto para o contexto atual.';aiRefresh();if(!aiReady&&aiPanel.open&&!aiPanel.hidden)aiConnect();}}}
 };
 aiCopy.onclick=async()=>{if(!aiCheck.checked||!aiDraft.value.trim())return;try{await navigator.clipboard.writeText(aiDraft.value);aiStatus.textContent='Texto copiado.';}catch(_){aiDraft.focus();aiDraft.select();aiStatus.textContent='Texto selecionado. Use a opção copiar do dispositivo.'}};
-aiUse.onclick=()=>{
+aiUse.onclick=async()=>{
  try{
- if(!p||busy||!aiCheck.checked||!aiResult||JSON.stringify(aiContext())!==aiResult.context)throw Error('Revise o texto e confirme a celebração atual.');
+ if(!p||busy||aiJob||!aiCheck.checked||!aiResult||JSON.stringify(aiContext())!==aiResult.context)throw Error('Revise o texto e confirme a celebração atual.');
+ const project=p,stamp=editNo,token=aiToken,resultRef=aiResult,draft=aiDraft.value,type=aiType.value;
+ const verifyContext=()=>{if(project!==p||busy||aiJob||editNo!==stamp||aiToken!==token||aiResult!==resultRef||aiDraft.value!==draft||aiType.value!==type||!aiCheck.checked||JSON.stringify(aiContext())!==resultRef.context)throw Error('O texto ou o projeto mudou. Confira novamente antes de substituir.');};
+ 
  if(aiType.value==='initial'){
-  if(commentText.value.trim()&&commentText.value!==aiDraft.value&&!confirm('Substituir o texto atual do comentário inicial pelo rascunho revisado?'))return;
+  const before=commentText.value;
+  if(before.trim()&&before!==draft){if(!await editorialConfirm('Substituir comentário inicial?','Já existe um comentário inicial neste campo. Deseja usar o rascunho revisado no lugar dele?','O livreto só será atualizado quando você clicar em Inserir / atualizar.','Substituir'))return;verifyContext();if(commentText.value!==before)throw Error('O comentário mudou. Confira novamente.');}
   commentPanel.open=true;commentRefresh();commentText.value=aiDraft.value;commentText.dispatchEvent(new Event('input'));aiStatus.textContent='Rascunho enviado ao comentário inicial. Clique em Inserir / atualizar para aplicar.';
  }else if(aiType.value==='word'){
   const result=greetingCore.insertWordCommentary(p.blocks,aiDraft.value);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Monição inserida antes das leituras, como pendente de revisão.';
  }else if(aiType.value==='catechesis'){
-  if(p.blocks.some(b=>b.slot==='liturgy:catechesis'&&b.text)&&!confirm('Substituir a catequese gerada anteriormente pelo texto revisado?'))return;
+  if(p.blocks.some(b=>b.slot==='liturgy:catechesis'&&b.text)){if(!await editorialConfirm('Substituir catequese?','Já existe uma catequese no livreto. Deseja substituí-la pelo texto revisado?','Apenas a catequese será alterada. Os demais conteúdos permanecerão intactos.','Substituir'))return;verifyContext();}
   const result=greetingCore.insertCatechesis(p.blocks,aiDraft.value,p.kind);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Catequese inserida ao final. Confira a prévia; se sobrar espaço ou passar da última página, edite a quantidade de pares e revise novamente antes de salvar.';
  }else if(aiType.value==='intentions'){
-  if(p.blocks.some(b=>b.slot==='liturgy:intercessions'&&b.text)&&!confirm('Substituir as preces geradas anteriormente pelo rascunho atual?'))return;
+  if(p.blocks.some(b=>b.slot==='liturgy:intercessions'&&b.text)){if(!await editorialConfirm('Substituir preces dos fiéis?','Já existem preces no livreto. Deseja substituí-las pelo rascunho revisado?','Apenas as preces serão alteradas. Os demais conteúdos permanecerão intactos.','Substituir'))return;verifyContext();}
   const result=greetingCore.insertIntercessions(p.blocks,aiDraft.value);p.blocks=result.blocks;selected=result.selected;markDirty();renderBlocks();preview(false);aiStatus.textContent='Preces inseridas no livreto. Confira com o celebrante antes de finalizar.';
  }
  }catch(e){aiStatus.textContent=e.message;}
