@@ -389,6 +389,43 @@ function bookletOmissionProjection(project){
  blocks.splice(sectionEnd(blocks,li),0,{kind:'rubric',title:'',text:omissionNote,slot:omissionSlot,state:'ready'});
  return {project:{...project,blocks},errors:[],warnings:['Oração Eucarística omitida intencionalmente do livreto; o celebrante a proclamará.']};
 }
+// A single transactional replacement of the identified prayer, not of the
+// Eucharistic Liturgy: preserve offerings, unrelated texts and all other rites.
+const managedPrayer=b=>/^missal:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+(?::(?:antes-santo|depois-santo))?$/.test(b?.slot||'');
+const managedSanto=b=>b?.kind==='song'&&/^missal-santo:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+$/.test(b.slot||'');
+const standaloneSanto=b=>b?.kind==='song'&&songMatchesSanctus({slot:b.slot||b.option||b.title});
+function prayerReplacementInfo(project){
+ const blocks=project?.blocks||[],sections=eucharisticSections(blocks);
+ if(project?.kind==='poesia'||sections.length!==1)return {section:-1,indices:[],santos:[],ids:[]};
+ const section=sections[0],end=sectionEnd(blocks,section),indices=[],santos=[],ids=new Set(),manual=[];
+ for(const [i,b] of blocks.entries()){
+  const inside=i>section&&i<end,auto=managedPrayer(b)||managedSanto(b),manualPrayer=inside&&!auto&&omittedEucharisticText(b),standalone=inside&&!auto&&standaloneSanto(b);
+  if(auto||manualPrayer||standalone){
+   indices.push(i);if(manualPrayer||standalone)manual.push(i);
+   if(managedSanto(b)||standalone)santos.push(b);
+   const id=/^(?:missal:|missal-santo:)((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)/.exec(b.slot||'')?.[1];if(id)ids.add(id);
+  }
+ }
+ return {section,indices,santos,ids:[...ids],manual,omitted:bookletOmissionActive(project)};
+}
+function existingSanctusSong(project){
+ const songs=prayerReplacementInfo(project).santos;
+ if(songs.length!==1||!songs[0].text?.trim()||!songs[0].source?.trim())return null;
+ const x=songs[0];return {slot:'Santo',title:x.title,author:x.author||'',text:x.text,source:x.source,...(x.refrain?{refrain:x.refrain}:{})};
+}
+function replaceEucharisticPrayer(project,block,song){
+ const info=prayerReplacementInfo(project);
+ if(info.section<0)throw Error('Confira o título da seção Liturgia Eucarística.');
+ if(!block||block.kind!=='dialogue'||!/^missal:(?:oe|reconciliacao|circunstancias|criancas)-[iv]+$/.test(block.slot||'')||!block.text?.trim()||!block.source?.trim())throw Error('Selecione a oração integral e autorizada da biblioteca.');
+ const newBlocks=song?splitSanctus(block,song):[{...block,state:'pending'}];
+ const removed=new Set(info.indices),next=project.blocks.filter((b,i)=>!removed.has(i)&&!omissionMarker(b));
+ const liturgy=eucharisticSections(next)[0],at=sectionEnd(next,liturgy);
+ next.splice(at,0,...newBlocks);
+ if(next.length>300||JSON.stringify(next).length>750000)throw Error('Limite de conteúdo do projeto.');
+ const check=eucharisticSequence(next);
+ if(check.errors.length||check.changed)throw Error(check.errors.join(' ')||'Confira a sequência da Liturgia Eucarística e do Rito da Comunhão.');
+ return {blocks:next,selected:at,replaced:info.indices.length};
+}
 function eucharisticSequence(blocks){
  const fail=s=>({blocks,changed:false,errors:[s]}),ok=(next=blocks)=>({blocks:next,changed:next!==blocks,errors:[]});
  const type=b=>{const q=/^missal:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)(?::(antes-santo|depois-santo))?$/.exec(b?.slot||'');if(q&&b.kind==='dialogue')return {id:q[1],part:q[2]||'whole'};const s=/^missal-santo:((?:oe|reconciliacao|circunstancias|criancas)-[iv]+)$/.exec(b?.slot||'');return s&&b.kind==='song'?{id:s[1],part:'santo'}:null};
@@ -722,5 +759,5 @@ function insertCatechesis(blocks,value,kind){
  return {blocks:next,selected:start+1};
 }
 
- const api={insertCatechesis,FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,bookletOmissionActive,bookletOmissionAvailable,setBookletOmission,bookletOmissionProjection,omittedEucharisticText,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
+ const api={insertCatechesis,FINAL_CONTEXTS,FINAL_TYPES,BLESSING_CATALOG,DISMISSAL_CATALOG,FINAL_DEFAULTS,validateFinalRows,finalRiteContext,insertFinalRite,finalRiteMatches,mergeFinalLibrary,insertIntercessions,insertWordCommentary,insertInitialCommentary,GREETING_CATALOG,validateInitialGreetings,insertInitialGreeting,collectFormulary,insertCollect,collectMatches,mergeGreetingsLibrary,ensurePenitentialConclusion,ensureBaptismPromises,bookletOmissionActive,bookletOmissionAvailable,setBookletOmission,bookletOmissionProjection,omittedEucharisticText,prayerReplacementInfo,existingSanctusSong,replaceEucharisticPrayer,eucharisticSequence,restoreMissingSanctusContinuation,create,EDITION,LANGUAGE,MAX,validateCommunionRite,communionSection,riteSongMatches,communionFormulary,composeCommunion,savedCommunionSongs,communionSongIdentity,communionSongId,applyPreface,hasTemporalAlternatives,temporalPreviewBlock,songMatchesSanctus,sanctusAnchor,splitSanctus,changeSanctus,firstCommunionFormula,temporalFromCelebration};if(typeof module==='object'&&module.exports)module.exports=api;else root.ScriptoriumMissalCore=Object.freeze(api);
 })(typeof window!=='undefined'?window:globalThis);
