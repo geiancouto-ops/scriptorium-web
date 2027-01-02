@@ -188,7 +188,7 @@ function formattedReading(value,b){
  if(f&&r){
   const stripLead=s=>s.trim().replace(/^[—–-]\s*/u,'').replace(/^(?:R\s*[.:]{1,2}\s*|℟\s*[:.]?\s*)/iu,'');
   const heading='— '+stripLead(value.slice(f.start,f.end)),answer='— '+stripLead(value.slice(r.start,r.end)),body=value.slice(0,f.start).trimEnd();
-  value=[body,heading+'\n'+answer].filter(Boolean).join('\n\n');r=terminalPhrase(value,responsePattern);f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
+  value=[body,heading+'\n'+answer].filter(Boolean).join('\n');r=terminalPhrase(value,responsePattern);f=terminalPhrase(r?value.slice(0,r.start).trimEnd():value,formulaPattern);
  }
  return {value,responses:r?[r]:[],tail:f&&r?{start:f.start,end:r.end}:null};
 }
