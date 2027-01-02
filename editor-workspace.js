@@ -637,7 +637,7 @@ function aiRefresh(){
 }
 async function aiConnect(){
  const snapshot=p,token=++aiToken;aiReady=false;aiRefresh();if(!snapshot||aiPanel.hidden)return;
- try{const response=await rpc('aiStatus');if(token!==aiToken||snapshot!==p)return;aiReady=response.available===true;if(!aiReady)aiStatus.textContent='Gemini aguardando ativação pela administração.';else if(aiContext())aiStatus.textContent='Gemini disponível · até 3 gerações por usuário por dia.';}
+ try{const response=await rpc('aiStatus');if(token!==aiToken||snapshot!==p)return;aiReady=response.available===true;if(!aiReady)aiStatus.textContent='Gemini aguardando ativação pela administração.';else if(aiContext())aiStatus.textContent=Number.isSafeInteger(response.dailyUserLimit)&&response.dailyUserLimit>0?'Gemini disponível · até '+response.dailyUserLimit+' gerações por usuário por dia.':'Gemini disponível · consulte a cota diária.';}
  catch(_){if(token===aiToken&&snapshot===p)aiStatus.textContent='Não foi possível conectar à IA. Você pode escrever manualmente.';}
  finally{if(snapshot===p)aiRefresh();}
 }
